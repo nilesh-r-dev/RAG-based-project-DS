@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Teach Buddy Chat</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="mobile-header">
+    <button id="toggle-sidebar" type="button" aria-label="Show library" aria-expanded="false">☰</button>
+    <strong>Teach Buddy <span>Chat</span></strong>
+  </header>
+  <aside id="sidebar" class="sidebar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">TB</span><div><h1>Teach Buddy<span> Chat</span></h1><p>YOUR STUDY WORKSPACE</p></div></div>
+    <button id="new-chat" class="new-chat" type="button"><span>＋</span> New chat</button>
+    <div class="section-title"><h2>Chat history</h2></div>
+    <nav id="chat-list" aria-label="Chat history" class="chat-list"></nav>
+    <div class="section-title library-title"><h2>Study library</h2><span id="doc-count">0</span></div>
+    <label class="drop-zone" id="drop-zone">
+      <input id="files" type="file" accept=".pdf,.json" multiple>
+      <span class="upload-symbol">↥</span>
+      <strong>Upload study materials</strong>
+      <span>Drop PDFs or lecture JSON here</span>
+      <small>Up to 10 files · 20 MB each</small>
+    </label>
+    <p class="status" id="upload-status" role="status"></p>
+    <div class="section-title choose"><h3>Search in</h3><button id="select-all" type="button" class="text-button">Select all</button></div>
+    <div id="document-list" class="documents"></div>
+    <div class="sidebar-footer"><span id="health-dot" class="health-dot"></span><span id="health-label">Checking service…</span></div>
+  </aside>
+  <main class="workspace">
+    <div class="topbar"><div><p class="eyebrow">STUDY SESSION</p><h2 id="chat-title">New chat</h2></div><span id="source-count" class="source-count">No sources selected</span></div>
+    <div id="chat-scroll" class="chat-scroll">
+      <section class="welcome" id="welcome">
+        <span class="welcome-mark">TB</span>
+        <h2>What are we learning today?</h2>
+        <p>Upload your notes, textbooks or lecture transcripts and ask questions. Teach Buddy finds relevant passages and points you back to the original source.</p>
+        <div class="suggestions">
+          <button type="button" data-prompt="Explain the key concepts in my study materials in simple language."><strong>Understand a topic</strong><span>Explain key concepts simply</span></button>
+          <button type="button" data-prompt="Create revision notes from the selected materials."><strong>Prepare for exams</strong><span>Create revision notes</span></button>
+          <button type="button" data-prompt="Compare the main ideas in the selected materials."><strong>Connect ideas</strong><span>Compare my study materials</span></button>
+        </div>
+      </section>
+      <div id="messages" class="messages" aria-live="polite"></div>
+    </div>
+    <div class="composer">
+      <div id="api-error" class="error" role="alert" hidden></div>
+      <form id="question-form">
+        <textarea id="question" rows="2" maxlength="4000" placeholder="Ask a question about your study materials…" aria-label="Your question" required></textarea>
+        <div class="form-bottom"><span>Answers include source references when available.</span><button id="send" class="send" type="submit">Send <span>↑</span></button></div>
+      </form>
+      <p class="note">AI can make mistakes. Check important details against your original materials.</p>
+    </div>
+  </main>
+</body>
+</html>

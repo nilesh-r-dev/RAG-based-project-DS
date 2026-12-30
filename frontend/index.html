@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Teach Buddy Chat — ask questions across your PDFs and lecture transcripts, with source-grounded answers.">
+  <meta name="theme-color" content="#163c35">
+  <title>Teach Buddy Chat</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body class="auth-gated">
+  <section id="auth-screen" class="auth-screen" aria-label="Sign in to Teach Buddy">
+    <div class="auth-header"><a class="auth-brand" href="/"><div class="logo" aria-hidden="true"><i></i><i></i><span>✦</span></div><strong>Teach Buddy<span>.</span></strong></a>
+      <label class="theme-label"><span>Theme</span><select id="auth-theme-select" aria-label="Appearance theme"><option value="system">System</option><option value="light">Light</option><option value="forest">Forest</option><option value="ocean">Ocean</option><option value="lavender">Lavender</option><option value="midnight">Midnight</option></select></label>
+    </div>
+    <div class="auth-layout">
+      <div class="auth-intro"><div class="hero-icon" aria-hidden="true"><div class="book-left"></div><div class="book-right"></div><span>✦</span></div>
+        <h1>Learn from<br>your own notes.</h1><p>Turn PDFs and lecture transcripts into clear explanations, revision notes, and practice questions — with references to the original material.</p>
+        <div class="auth-benefits"><div><span>▤</span><strong>Multiple study materials</strong></div><div><span>✦</span><strong>Gemini-powered study assistant</strong></div><div><span>✓</span><strong>Private, account-based workspace</strong></div></div>
+      </div>
+      <div class="auth-card">
+        <h2 id="auth-title">Welcome back</h2><p id="auth-subtitle">Sign in to your Teach Buddy workspace.</p>
+        <button type="button" class="google-button" id="google-login" hidden><span class="google-letter" aria-hidden="true">G</span> Continue with Google</button>
+        <div class="auth-divider" id="google-divider" hidden><span>or continue with email</span></div>
+        <form id="auth-form">
+          <label for="auth-email" id="email-label">Email address</label><input id="auth-email" type="email" autocomplete="email" placeholder="you@example.com" required>
+          <label for="auth-password" id="password-label">Password</label><input id="auth-password" type="password" autocomplete="current-password" placeholder="Enter your password" required>
+          <button type="button" id="forgot-password" class="text-link forgot-password">Forgot password?</button>
+          <div id="auth-error" class="error" role="alert" hidden></div><div id="auth-message" class="auth-message" role="status" hidden></div>
+          <button type="submit" class="primary auth-submit" id="auth-submit">Sign in</button>
+        </form>
+        <p class="auth-switch"><span id="auth-switch-text">Don't have an account?</span> <button class="text-link" type="button" id="auth-toggle">Create an account</button></p>
+      </div>
+    </div>
+  </section>
+  <div id="overlay" class="overlay" hidden></div>
+  <aside class="sidebar" id="sidebar" aria-label="Chat navigation">
+    <a class="brand" href="/" aria-label="Teach Buddy Chat home">
+      <div class="logo" aria-hidden="true"><i></i><i></i><span>✦</span></div>
+      <div><div class="brand-name">Teach Buddy<span>.</span></div><div class="brand-sub">Chat workspace</div></div>
+    </a>
+    <button class="new-chat" id="new-chat"><span class="plus">+</span> New chat</button>
+    <div class="nav-heading"><span>Recent chats</span><span id="chat-count" class="muted-count">0</span></div>
+    <nav id="chat-list" class="chat-list" aria-label="Recent conversations"><p class="sidebar-empty">Your conversations will appear here.</p></nav>
+    <div class="sidebar-bottom">
+      <button class="side-action" id="open-library"><span class="mini-icon" aria-hidden="true">▤</span> Study library <span class="side-count" id="side-count">0</span></button>
+      <button class="side-action" id="open-settings"><span class="mini-icon" aria-hidden="true">⚙</span> Settings &amp; appearance</button>
+      <div class="profile"><div class="profile-mark" id="profile-mark">TB</div><div class="profile-info"><strong id="profile-name">My workspace</strong><span id="profile-email"></span></div><button type="button" class="logout" id="sign-out" title="Sign out" aria-label="Sign out">↪</button></div>
+    </div>
+  </aside>
+  <main class="main">
+    <header class="topbar">
+      <div class="header-left">
+        <button class="icon-button mobile-menu" id="menu" aria-label="Open chats">☰</button>
+        <div class="current-chat">
+          <span class="header-caption">Study chat</span>
+          <h1 id="chat-title">New conversation</h1>
+        </div>
+      </div>
+      <div class="header-actions">
+        <label class="theme-label top-theme"><span class="sr-only">Theme</span><select id="theme-select" aria-label="Appearance theme"><option value="system">System</option><option value="light">Light</option><option value="forest">Forest</option><option value="ocean">Ocean</option><option value="lavender">Lavender</option><option value="midnight">Midnight</option></select></label>
+        <button class="connection" id="connection-button"><span id="connection-dot" class="dot"></span><span id="connection-text">Checking backend</span></button>
+        <button id="library-toggle" class="icon-button library-toggle" aria-label="Open study library">▤</button>
+      </div>
+    </header>
+    <div class="chat-scroll" id="chat-scroll">
+      <section id="welcome" class="welcome">
+        <div class="hero-icon" aria-hidden="true"><div class="book-left"></div><div class="book-right"></div><span>✦</span></div>
+        <h2>Make your study<br>materials talk.</h2>
+        <p>Ask Teach Buddy about your notes, textbooks and lecture transcripts. Get clear answers backed by the original pages and timestamps.</p>
+        <div class="quick-prompt-heading">Try a question</div>
+        <div class="quick-prompts">
+          <button type="button" class="prompt-card" data-prompt="Explain the main concepts in my study materials in simple language."><span class="prompt-icon green">Aa</span><strong>Explain a concept</strong><span>Break down a difficult topic.</span></button>
+          <button type="button" class="prompt-card" data-prompt="Create revision notes for the selected study materials."><span class="prompt-icon blue">▤</span><strong>Make revision notes</strong><span>Prepare for your next exam.</span></button>
+          <button type="button" class="prompt-card" data-prompt="Compare the key ideas in the selected documents."><span class="prompt-icon amber">⇄</span><strong>Compare materials</strong><span>Connect ideas across sources.</span></button>
+          <button type="button" class="prompt-card" data-prompt="Create a short practice quiz from the selected study materials."><span class="prompt-icon violet">?</span><strong>Test my knowledge</strong><span>Practice with your own notes.</span></button>
+        </div>
+        <div class="setup-hint" id="setup-hint"><div class="hint-icon" aria-hidden="true">!</div><div><strong>Your workspace is ready.</strong><p>The study service is currently unavailable.</p></div><button type="button" id="welcome-connect" class="text-link">Retry</button></div>
+      </section>
+      <div id="messages" class="messages" aria-live="polite"></div>
+    </div>
+    <section class="composer-region">
+      <div id="error" class="error" role="alert" hidden></div>
+      <form id="question-form" class="composer">
+        <div class="composer-top"><textarea rows="2" id="question" maxlength="4000" placeholder="Ask anything about your study materials…" aria-label="Your question" required></textarea></div>
+        <div class="composer-bottom">
+          <div class="composer-actions"><button type="button" id="attach" class="upload-mini" title="Upload documents" aria-label="Upload documents">＋</button><span class="source-label"><span class="small-doc" aria-hidden="true">▤</span><span id="selected-label">No sources selected</span></span></div>
+          <button type="submit" class="send" id="send"><span>Send</span><span class="send-icon" aria-hidden="true">↑</span></button>
+        </div>
+      </form>
+      <p class="disclaimer">Teach Buddy can make mistakes. Verify important answers against your original sources.</p>
+    </section>
+  </main>
+  <aside class="library-panel" id="library-panel" aria-label="Study library">
+    <header class="library-header"><div><h2>Study library</h2><p>Manage the sources for your chat.</p></div><button class="icon-button close-library" id="close-library" aria-label="Close study library">×</button></header>
+    <div class="library-inner">
+      <button class="drop-zone" id="drop-zone" type="button"><div class="upload-circle" aria-hidden="true">↥</div><strong>Upload materials</strong><span>Drop PDFs or lecture JSON files here</span><span class="file-limit">10 files · 20 MB each · 40 MB total</span></button>
+      <input id="files" type="file" accept=".pdf,.json" multiple hidden>
+      <div id="upload-status" class="upload-status" role="status" hidden></div>
+      <div class="library-divider"></div>
+      <div class="library-list-head"><h3>My documents <span id="doc-count">0</span></h3><button id="select-all" class="text-link">Select all</button></div>
+      <div id="document-list" class="document-list"><div class="library-empty"><div class="empty-file" aria-hidden="true"><span></span><span></span><span></span></div><strong>No materials yet</strong><p>Upload your first PDF or transcript to start learning.</p></div></div>
+      <div class="library-footer"><span class="secure-icon" aria-hidden="true">⌁</span><div><strong>Source-grounded answers</strong><p>Choose the documents Teach Buddy should use for each question.</p></div></div>
+    </div>
+  </aside>
+  <dialog id="settings-dialog" class="settings-dialog">
+    <div class="dialog-head"><div class="dialog-icon">⚙</div><button type="button" class="icon-button" id="close-settings" aria-label="Close settings">×</button></div>
+    <h2>Workspace settings</h2>
+    <p>Choose your appearance and check your services.</p>
+    <div id="theme-grid" class="theme-grid">
+      <button type="button" data-theme-choice="light"><i class="swatch light"></i>Light</button>
+      <button type="button" data-theme-choice="forest"><i class="swatch forest"></i>Forest</button>
+      <button type="button" data-theme-choice="ocean"><i class="swatch ocean"></i>Ocean</button>
+      <button type="button" data-theme-choice="lavender"><i class="swatch lavender"></i>Lavender</button>
+      <button type="button" data-theme-choice="midnight"><i class="swatch midnight"></i>Midnight</button>
+      <button type="button" data-theme-choice="system"><i class="swatch system"></i>System</button>
+    </div>
+    <div class="connection-note"><strong>Service connection</strong><p id="settings-status">Checking backend…</p><p>Database and Gemini requests run on your secure backend. Your user account controls access to your study materials.</p></div>
+    <div class="dialog-actions"><button type="button" class="secondary" id="settings-signout">Sign out</button><button type="button" class="primary" id="retry-backend">Retry connection</button></div>
+  </dialog>
+</body>
+</html>

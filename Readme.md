@@ -1,58 +1,95 @@
-# How to use this RAG AI Teaching assistant on your own data
-## Step 1 - Collect your videos
-Move all your video files to the videos folder
+# Teach Buddy Chat v3
 
-## Step 2 - Convert to mp3
-Convert all the video files to mp3 by ruunning video_to_mp3
+Personal study workspace: upload multiple PDFs or timestamped lecture transcripts, ask Gemini-powered questions, and inspect the cited source passages. The original video-to-transcript workflow remains supported.
 
-## Step 3 - Convert mp3 to json 
-Convert all the mp3 files to json by ruunning mp3_to_json
+## Architecture
 
-## Step 4 - Convert the json files to Vectors
-Use the file preprocess_json to convert the json files to a dataframe with Embeddings and save it as a joblib pickle
+| Layer | Technology |
+|---|---|
+| Frontend | Vite + responsive JavaScript; six themes; Supabase Auth |
+| Public API | FastAPI on Render |
+| Generation & embeddings | Google Gemini, 768-dimensional retrieval vectors |
+| Cloud database | Supabase PostgreSQL + pgvector + full-text search |
+| Local mode | SQLite + FTS5, with the existing local web interface |
+| Security | Verified user JWT, Row Level Security, exact CORS origins, HTTPS |
 
-## Step 5 - Prompt generation and feeding to LLM
+See [ARCHITECTURE.md](ARCHITECTURE.md). The original architecture pictures and sample prompt/response files are historical references, not the current architecture.
 
-Read the joblib file and load it into the memory. Then create a relevant prompt as per the user query and feed it to the LLM
+## Cloud deployment (Vercel + Render + Supabase)
 
+A dedicated free Supabase project named **Teach Buddy Chat** already exists:
+[Supabase dashboard](https://supabase.com/dashboard/project/bbtolcninphpuxigimzq).
+The tables, retrieval RPCs, RLS policies and indexes are already installed there. On a different empty project, execute database/teach_buddy_schema.sql and then database/teach_buddy_fk_indexes.sql using SQL Editor, once each.
 
-## Required Tools & Setup
+### 1. Push the source to GitHub
 
-1. Python Libraries
+The root folder contains `render.yaml`, `frontend/`, `teach_buddy/`, and the database migrations. Commit only source and example configuration; never commit real .env files or API secrets.
 
-Install required packages:
+### 2. Render backend
 
-pip install pandas numpy scikit-learn joblib requests
+Create a free Web Service from this GitHub repository (or use the provided Blueprint). Root directory: repository root. Runtime Python. Build command: `pip install -r requirements.txt`. Start command: `uvicorn teach_buddy.main:app --host 0.0.0.0 --port $PORT`. Health check: `/api/health`.
 
+Set the following environment variables in Render:
+- `TEACH_BUDDY_MODE=supabase`
+- `SUPABASE_URL=https://bbtolcninphpuxigimzq.supabase.co`
+- `SUPABASE_PUBLISHABLE_KEY`: the publishable key from Supabase Project Settings > API Keys.
+- `GEMINI_API_KEY`: your real Gemini key from [Google AI Studio](https://aistudio.google.com/app/apikey). Do not commit it.
+- `FRONTEND_ORIGINS`: the exact Vercel production origin after creating the frontend. Multiple origins may be comma separated; no wildcards or paths.
 
-2. Install FFmpeg (for video → mp3)
+The public health response should indicate status ok, auth_required true and gemini_configured true. Document, chat, and message endpoints should return 401 without a valid bearer token.
 
-👉 Required for video_to_mp3.py
+### 3. Vercel frontend
 
-Download: https://ffmpeg.org/download.html
-Add to system PATH
+Import the same GitHub repository and select `frontend` as Root Directory, Vite framework, Node 22.12+ or 24, install `npm ci`, build `npm run build`, and output `dist`.
 
+Set these Vercel environment variables before building:
+- `VITE_SUPABASE_URL=https://bbtolcninphpuxigimzq.supabase.co`
+- `VITE_SUPABASE_PUBLISHABLE_KEY`: the same publishable key (public client configuration).
+- `VITE_API_URL`: the deployed Render HTTPS origin, without a path.
+- `VITE_ENABLE_GOOGLE_AUTH=false` initially.
 
-3. Install Whisper (for speech-to-text)
-pip install openai-whisper
+No Gemini or Supabase secret/service-role key belongs in Vercel's public VITE_ variables. Redeploy the frontend after editing build-time variables. Put the Vercel production URL in Render FRONTEND_ORIGINS and redeploy Render if needed.
 
+### 4. Authentication
 
-4. Install Ollama (for LLM + Embeddings)
+In Supabase Authentication > URL Configuration, set Site URL to the Vercel production origin and add that exact URL to the allowed redirects. Add any explicitly used local or preview URLs separately. Enable the email provider with email confirmation. Configure a custom SMTP provider before inviting many real users; Supabase's default email limits and availability are restricted.
 
-👉 Download: https://ollama.com
+Email/password sign-in, registration, confirmation and password recovery are implemented. Optional Google OAuth is implemented but must be configured: create Google OAuth web credentials, use Supabase's supplied callback URL as the authorized redirect, enter the client ID and secret in Supabase Authentication > Providers > Google, then set VITE_ENABLE_GOOGLE_AUTH=true in Vercel and redeploy. Configure only approved domains and redirect URLs. Google credentials remain in Supabase.
 
+### 5. Verify the deployed app
 
+Sign up/sign in, upload two PDFs, ask about each, expand the cited pages and check against the PDFs. Reload and check history. Sign out and sign in with another account; verify the prior account's documents and conversations are not visible. Check theme selection after reload and a mobile viewport. Test an unrelated question and confirm abstention. Free hosting may have cold starts, storage limits, quotas and bandwidth restrictions.
 
-project/
-│
-├── videos/              # Input video files
-├── audios/              # Converted mp3 files
-├── jsons/               # Transcribed text chunks
-├── embeddings.joblib    # Final vector database
-│
-├── video_to_mp3.py
-├── mp3_to_json.py
-├── preprocess_json.py
-├── process_incoming.py
-│
-└── README.md
+## Local mode (Windows PowerShell)
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+Copy-Item .env.example .env
+notepad .env
+.\.venv\Scripts\python.exe -m uvicorn teach_buddy.main:app --host 127.0.0.1 --port 8000
+```
+
+Fill the Gemini key in .env first. Open http://127.0.0.1:8000 (local single-user UI, no authentication). Do not expose local mode publicly. For the new authenticated frontend locally, copy frontend/.env.example to frontend/.env.local, set the publishable key and VITE_API_URL=http://127.0.0.1:8000; run the backend in Supabase mode with FRONTEND_ORIGINS=http://127.0.0.1:5173 and add the matching auth redirect URL. From frontend run npm ci and npm run dev.
+
+## Optional original lecture workflow (local only)
+
+Install FFmpeg, then pip install -r requirements-video.txt. Put videos in videos/. Run video_to_mp3.py, mp3_to_json.py, then preprocess_json.py. Upload timestamped JSONs directly into the cloud app if desired. CLI preprocess_json.py and process_incoming.py intentionally use local SQLite only. Previous Ollama embeddings must be re-indexed using Gemini.
+
+## Tests and limits
+
+```bash
+python -m unittest discover -s tests -v
+cd frontend
+npm ci
+npm test
+npm run build
+```
+
+Tests use deterministic provider mocks; they do not consume Gemini quota. The cloud database's RLS and RPCs were checked using two synthetic users in a transaction that was rolled back. Live end-to-end Gemini and real authentication require deployed services and credentials.
+
+Limits: 10 PDFs/JSON files per upload, 20 MiB each, 40 MiB total, 400 pages per PDF, 1,500 chunks per document, 100 displayed documents/chats per user. Cloud ingest RPC limits 25,000 chunks per library. Scanned pages without selectable text are flagged: OCR those before uploading. PDFs are not retained as raw files; extracted text, metadata, vector embeddings and chats persist. Removing a document does not remove earlier message citations.
+
+The default generation model (`gemini-3.5-flash-lite`) is configurable with GEMINI_MODEL; change it if your Gemini account has a different supported text-generation model. Gemini model access, free quotas and cost depend on your account. Opening another chat does not reset quota. Embedding model/dimensions must match stored vectors.
+
+This is a modest initial deployment, not an unlimited or fully stress-tested production service. It uses synchronous ingestion and exact-vector retrieval; large libraries can benefit from background jobs and approximate vector indexing. The API uses per-process provider request rate limits; stronger public deployments need shared abuse controls, storage quotas and monitoring. Public database access is scoped by RLS. Source prompts and validated citation IDs reduce but do not eliminate hallucinations. Check study answers against source materials and only upload data you are authorized to send to Gemini.

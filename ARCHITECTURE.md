@@ -1,0 +1,92 @@
+# Teach Buddy Chat v3 architecture
+
+Original flow: video → FFmpeg → Whisper → JSON → Ollama → Joblib → local cosine search. The upgraded app supports multiple PDFs, retains the lecture transcript workflow, uses Gemini embeddings and answers, and adds a shared cloud database with per-account isolation.
+
+```mermaid
+flowchart TB
+    U[Student] --> F[Vercel Vite frontend]
+    F --> A[Supabase Auth: email/password or Google]
+    A --> F
+    F -->|HTTPS bearer JWT| B[Render FastAPI]
+    B -->|Validate JWT| A
+    B --> I[Page-aware PDF or timestamped transcript extraction]
+    I --> C[Overlapping chunks and duplicate check]
+    C --> E[Gemini document embeddings]
+    E --> P[(Supabase Postgres + pgvector)]
+    B --> Q[Gemini query embedding]
+    Q --> R[Hybrid cosine + full-text search]
+    P --> R
+    R --> G[Grounded Gemini generation + citation validation]
+    G --> P
+    G --> F
+```
+
+## Data and ownership
+
+```mermaid
+erDiagram
+    AUTH_USERS ||--o{ TB_DOCUMENTS : owns
+    AUTH_USERS ||--o{ TB_CHATS : owns
+    TB_DOCUMENTS ||--|{ TB_CHUNKS : contains
+    TB_CHATS ||--o{ TB_MESSAGES : contains
+    TB_DOCUMENTS {
+        uuid id PK
+        uuid user_id FK
+        text name
+        text sha256
+        int pages
+        jsonb skipped_pages
+    }
+    TB_CHUNKS {
+        bigint id PK
+        uuid document_id FK
+        uuid user_id FK
+        text text
+        int page
+        vector embedding
+        tsvector search_vector
+    }
+    TB_CHATS {
+        uuid id PK
+        uuid user_id FK
+        text title
+    }
+    TB_MESSAGES {
+        bigint id PK
+        uuid chat_id FK
+        uuid user_id FK
+        text role
+        text content
+        jsonb sources
+    }
+```
+
+RLS is enabled on all four tables; authenticated requests use the verified user's own JWT. Composite foreign keys prevent cross-account child records. RPCs use SECURITY INVOKER, ownership filters, and transactional document ingestion and chat-turn saves. The frontend never receives a Gemini key or privileged Supabase key.
+
+## Retrieval and ingestion
+
+1. Validate upload size/type and detect duplicate bytes by user-scoped SHA-256.
+2. Extract pypdf page text or timestamped Whisper JSON; segment overlapping chunks.
+3. Embed using Gemini document retrieval task type; normalize 768 dimensions.
+4. Save all chunks atomically in PostgreSQL only after embeddings succeed.
+5. Embed questions with query retrieval task type; short follow-ups may include a bounded previous question.
+6. Retrieve only selected source documents using exact pgvector cosine similarity plus indexed PostgreSQL text retrieval. Fuse rankings using reciprocal rank fusion.
+7. Give Gemini bounded evidence and recent chat context; request grounded structured output.
+8. Validate numeric citation IDs and inline references; abstain when insufficient. Persist question/answer/sources as a turn and display page/timestamp source excerpts.
+
+Local development preserves SQLite, FTS5 BM25 and local web UI. Cloud mode uses PostgreSQL full-text ranks, not BM25. Only extracted content and metadata are stored, not PDF binaries. No OCR of scanned images is included.
+
+## Runtime layout
+
+- frontend/: Vite UI, Supabase Auth, Google opt-in, six themes, upload/chat/history and settings.
+- teach_buddy/main.py: FastAPI with exact CORS allowlist, per-user authentication, routes and rate limiter.
+- teach_buddy/ingest.py: extraction, chunking and limits.
+- teach_buddy/gemini.py: Gemini REST client.
+- teach_buddy/rag.py: orchestration and citation validation.
+- teach_buddy/supabase_store.py: JWT-scoped Data API requests.
+- teach_buddy/database.py: local SQLite implementation.
+- database/: live cloud schema and indexes.
+- render.yaml and frontend/vercel.json: deployment configuration.
+- tests/: mocked backend and frontend checks.
+
+Current scope: small study libraries, synchronous batch ingestion, single API instance, exact-vector queries and free-tier resource constraints. Consider shared quotas/rate limiting, stricter upload proxy limits, background workers, retained document storage with access controls, monitoring and larger-scale indexed vector search before broad public release.
