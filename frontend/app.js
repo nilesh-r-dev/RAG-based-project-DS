@@ -1,7 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 import { readConfig, makeAuth, authErrorMessage, readAuthLink, emailVerification } from "./auth.js";
-import { resolveTheme, themeChoice } from "./theme.js";
+import { resolveTheme, themeChoice, defaultTheme } from "./theme.js";
 import { profileIdentity, preferredChat, sidebarWidth, profileDetails, profileUpdate, cleanAnswer } from "./workspace.js";
 const config = readConfig(import.meta.env);
 let incomingLink = readAuthLink(location.href);
@@ -326,11 +326,14 @@ async function connectToBackend() {
   }
 }
 const darkPreference = matchMedia("(prefers-color-scheme: dark)");
-let chosenTheme = "forest";
+let chosenTheme = defaultTheme;
 try { chosenTheme = themeChoice(localStorage.getItem("teach-buddy-theme-v3")); } catch (_) {}
 function applyTheme(value) {
   chosenTheme = themeChoice(value);
-  document.documentElement.dataset.theme = resolveTheme(chosenTheme, darkPreference.matches);
+  const resolved = resolveTheme(chosenTheme, darkPreference.matches);
+  document.documentElement.dataset.theme = resolved;
+  document.querySelector('meta[name="theme-color"]').content =
+    ({glass:"#080d1d",midnight:"#17262c",light:"#f9faf8",forest:"#163c35",ocean:"#163a59",lavender:"#453663"})[resolved];
   for (const id of ["theme-select", "auth-theme-select"]) $(id).value = chosenTheme;
   for (const button of document.querySelectorAll("[data-theme-choice]")) {
     const selected = button.dataset.themeChoice === chosenTheme;

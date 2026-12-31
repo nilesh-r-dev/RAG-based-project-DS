@@ -2,8 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {trustedOrigin, readConfig, authErrorMessage, readAuthLink, emailVerification} from "../auth.js";
 import {resolveTheme, themeChoice, themes} from "../theme.js";
-test("all six themes resolve and invalid value falls back",()=>{
-  assert.equal(themes.length,6); assert.equal(themeChoice("invalid"),"forest");
+test("all seven themes resolve, with Glass the new default",()=>{
+  assert.equal(themes.length,7); assert.equal(themeChoice("invalid"),"glass");
+  assert.equal(themeChoice(null),"glass"); assert.equal(themeChoice("forest"),"forest");
+  assert.equal(resolveTheme("glass",true),"glass");
   for(const theme of themes.filter(t=>t!=="system")) assert.equal(resolveTheme(theme),theme);
   assert.equal(resolveTheme("system",true),"midnight"); assert.equal(resolveTheme("system",false),"light");
 });
@@ -41,4 +43,21 @@ test("manual verification codes preserve the signup vs password reset flow",()=>
   assert.deepEqual(emailVerification("recovery-code","person@example.com","123456",null), {type:"recovery", email:"person@example.com", token:"123456"});
   assert.throws(()=>emailVerification("recovery-code","person@example.com","invalid",null));
   assert.match(authErrorMessage({code:"over_email_send_rate_limit"}), /one hour/);
+});
+
+test("Glass is offered on all appearance controls and is included in the page", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
+  for (const id of ["auth-theme-select", "theme-select"]) {
+    const select = html.match(new RegExp('<select id="' + id + '"[^>]*>(.*?)</select>', "s"))?.[1];
+    assert.ok(select, "Missing theme selector: " + id);
+    for (const theme of themes) assert.ok(select.includes('value="' + theme + '"'), theme + " missing from " + id);
+  }
+  for (const theme of themes) assert.ok(html.includes('data-theme-choice="' + theme + '"'));
+  assert.match(html, /href="\/glass\.css"/);
+  const css = await readFile(new URL("../glass.css", import.meta.url), "utf8");
+  assert.ok(css.includes(':root[data-theme="glass"]'));
+  assert.ok(css.includes(".auth-card"));
+  assert.ok(css.includes(".composer"));
+  assert.ok(css.includes(".settings-dialog"));
 });

@@ -29,7 +29,7 @@ Personal study workspace: upload multiple PDFs or timestamped lecture transcript
 
 | Layer | Technology |
 |---|---|
-| Frontend | Vite + responsive JavaScript; six themes; Supabase Auth |
+| Frontend | Vite + responsive JavaScript; seven themes; Supabase Auth |
 | Public API | FastAPI on Render |
 | Generation & embeddings | Google Gemini, 768-dimensional retrieval vectors |
 | Cloud database | Supabase PostgreSQL + pgvector + full-text search |
@@ -136,3 +136,8 @@ This is a modest initial deployment, not an unlimited or fully stress-tested pro
 - Whole-material summaries use a dedicated structured summary response rather than the question-answer relevance gate. Each section carries its actual source IDs, and the backend renders the citations from those IDs. This prevents a mismatch between independently generated inline citations and a separate citation list from discarding a usable summary.
 - Invalid summary output is retried once. If the service still cannot return a validated summary, Teach Buddy presents clearly labeled representative indexed excerpts instead of saying that a populated document contains no information. Provider quota and availability failures remain explicit errors. All attached material remains chat-scoped, and no re-upload or migration is required.
 - The existing 120-chunk / 100,000-character input bound remains; coverage limits are disclosed.
+
+
+## Glass appearance
+
+Glass is the new default for a fresh browser. It is available from the login theme selector, the workspace header, and Settings → Themes. Existing stored theme preferences are retained. The original dark blue/violet appearance uses CSS gradients, translucent surfaces, soft cyan borders, and restrained glow; no external background assets or new runtime dependencies are needed. Login, verification, recovery, study chat, documents, analytics and account settings share the same palette. The layout preserves the resizable navigation rail, keyboard focus, mobile behavior, and reduced-motion settings. No backend or database change is required.

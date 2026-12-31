@@ -1,23 +1,24 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="glass">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Teach Buddy Chat — ask questions across your PDFs, videos and lecture transcripts, with source-grounded answers.">
-  <meta name="theme-color" content="#163c35">
+  <meta name="theme-color" content="#080d1d">
   <title>Teach Buddy Chat</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/glass.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body class="auth-gated">
   <section id="auth-screen" class="auth-screen" aria-label="Sign in to Teach Buddy">
     <div class="auth-header"><a class="auth-brand" href="/"><div class="logo" aria-hidden="true"><i></i><i></i><span>✦</span></div><strong>Teach Buddy <span>Chat</span></strong></a>
-      <label class="theme-label"><span>Theme</span><select id="auth-theme-select" aria-label="Appearance theme"><option value="system">System</option><option value="light">Light</option><option value="forest">Forest</option><option value="ocean">Ocean</option><option value="lavender">Lavender</option><option value="midnight">Midnight</option></select></label>
+      <label class="theme-label"><span>Theme</span><select id="auth-theme-select" aria-label="Appearance theme"><option value="system">System</option><option value="light">Light</option><option value="forest">Forest</option><option value="ocean">Ocean</option><option value="lavender">Lavender</option><option value="midnight">Midnight</option><option value="glass">Glass</option></select></label>
     </div>
     <div class="auth-layout">
       <div class="auth-intro"><div class="hero-icon" aria-hidden="true"><div class="book-left"></div><div class="book-right"></div><span>✦</span></div>
-        <h1>Learn from<br>your own notes.</h1><p>Turn PDFs, videos and lecture transcripts into clear explanations, revision notes, and practice questions — with references to the original material.</p>
+        <h1>Learn from<br><span>your own notes.</span></h1><p>Turn PDFs, videos and lecture transcripts into clear explanations, revision notes, and practice questions — with references to the original material.</p>
         <div class="auth-benefits"><div><span>▤</span><strong>Multiple study materials</strong></div><div><span>✓</span><strong>Private, account-based workspace</strong></div></div>
       </div>
       <div class="auth-card">
@@ -69,7 +70,7 @@
         </div>
       </div>
       <div class="header-actions">
-        <label class="theme-label top-theme"><span class="sr-only">Theme</span><select id="theme-select" aria-label="Appearance theme"><option value="system">System</option><option value="light">Light</option><option value="forest">Forest</option><option value="ocean">Ocean</option><option value="lavender">Lavender</option><option value="midnight">Midnight</option></select></label>
+        <label class="theme-label top-theme"><span class="sr-only">Theme</span><select id="theme-select" aria-label="Appearance theme"><option value="system">System</option><option value="light">Light</option><option value="forest">Forest</option><option value="ocean">Ocean</option><option value="lavender">Lavender</option><option value="midnight">Midnight</option><option value="glass">Glass</option></select></label>
         
       </div>
     </header>
@@ -127,6 +128,7 @@
     <div class="settings-section"><h3>Login &amp; account</h3><p id="account-email"></p><button id="account-reset" type="button" class="secondary">Send password reset email</button><div id="account-status" role="status"></div></div>
     <h3 class="settings-theme-heading">Themes</h3>
     <div id="theme-grid" class="theme-grid">
+      <button type="button" data-theme-choice="glass"><i class="swatch glass"></i>Glass</button>
       <button type="button" data-theme-choice="light"><i class="swatch light"></i>Light</button>
       <button type="button" data-theme-choice="forest"><i class="swatch forest"></i>Forest</button>
       <button type="button" data-theme-choice="ocean"><i class="swatch ocean"></i>Ocean</button>
