@@ -26,6 +26,8 @@
         <form id="auth-form">
           <label for="auth-email" id="email-label">Email address</label><input id="auth-email" type="email" autocomplete="email" placeholder="you@example.com" required>
           <label for="auth-password" id="password-label">Password</label><input id="auth-password" type="password" autocomplete="current-password" placeholder="Enter your password" required>
+          <label for="auth-code" id="code-label" hidden>Email verification code</label><input id="auth-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" placeholder="Enter email code" hidden>
+          <button type="button" id="enter-code" class="text-link forgot-password">Enter email confirmation code</button>
           <button type="button" id="forgot-password" class="text-link forgot-password">Forgot password?</button>
           <button type="button" id="resend-confirmation" class="text-link forgot-password">Resend confirmation email</button>
           <div id="auth-error" class="error" role="alert" hidden></div><div id="auth-message" class="auth-message" role="status" hidden></div>

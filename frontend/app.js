@@ -1,11 +1,19 @@
 "use strict";
 const $ = id => document.getElementById(id);
-import { readConfig, makeAuth, authErrorMessage } from "./auth.js";
+import { readConfig, makeAuth, authErrorMessage, readAuthLink, emailVerification } from "./auth.js";
 import { resolveTheme, themeChoice } from "./theme.js";
 const config = readConfig(import.meta.env);
+let incomingLink = readAuthLink(location.href);
+if (incomingLink) {
+  // Keep the credential in memory only, not in history, logs or storage.
+  const cleaned = new URL(location.href);
+  cleaned.hash = "";
+  for (const key of ["error", "error_code", "error_description"]) cleaned.searchParams.delete(key);
+  history.replaceState(null, "", cleaned.pathname + cleaned.search);
+}
 const auth = makeAuth(config);
 const state = { base: config.apiURL, session: null, epoch: 0, online: false, gemini: false, documents: [], selected: new Set(), chats: [], active: null, busy: false };
-let authMode = "login", authWorking = false;
+let authMode = "login", authWorking = false, emailCooldownUntil = 0;
 const el = (tag, className, text) => {
   const item = document.createElement(tag);
   if (className) item.className = className;
@@ -245,28 +253,45 @@ function authNotice(problem = "", notice = "") {
 }
 function authBusy(value) {
   authWorking = value;
-  for (const id of ["auth-submit","auth-toggle","google-login","forgot-password","resend-confirmation","auth-email","auth-password"]) $(id).disabled = value || !auth;
+  for (const id of ["auth-submit","auth-toggle","google-login","forgot-password","resend-confirmation","enter-code","auth-email","auth-password","auth-code"]) $(id).disabled = value || !auth;
 }
 function displayAuthMode(mode) {
   authMode = mode;
   const signup = mode === "signup", reset = mode === "reset", recovery = mode === "recovery";
-  $("auth-title").textContent = recovery ? "Choose a new password" : reset ? "Reset password" : signup ? "Create your account" : "Welcome back";
-  $("auth-subtitle").textContent = recovery ? "Enter your new password." : reset ? "We will email you a secure reset link." : signup ? "Start your private study workspace." : "Sign in to your Teach Buddy workspace.";
-  $("auth-submit").textContent = recovery ? "Update password" : reset ? "Send reset link" : signup ? "Create account" : "Sign in";
-  $("auth-switch-text").textContent = recovery || reset || signup ? "Return to your account?" : "Don't have an account?";
-  $("auth-toggle").textContent = recovery || reset || signup ? "Sign in" : "Create an account";
+  const link = ["confirm-link","recovery-link"].includes(mode);
+  const code = ["confirm-code","recovery-code"].includes(mode);
+  const recovering = ["recovery-link","recovery-code"].includes(mode);
+  const verification = link || code;
+  const login = mode === "login";
+  $("auth-title").textContent = recovery ? "Choose a new password" : reset ? "Reset password" : signup ? "Create your account" : verification ? (recovering ? "Verify password reset" : "Confirm your email") : "Welcome back";
+  $("auth-subtitle").textContent = recovery ? "Enter your new password." : reset ? "We will email you a secure reset link and code." : signup ? "Start your private study workspace." : link ? "Continue to securely verify your email." : code ? "Enter the code from your newest Teach Buddy Chat email." : "Sign in to your Teach Buddy workspace.";
+  $("auth-submit").textContent = recovery ? "Update password" : reset ? "Send reset email" : signup ? "Create account" : verification ? (recovering ? "Continue to reset password" : "Verify email") : "Sign in";
+  $("auth-switch-text").textContent = login ? "Don't have an account?" : "Return to your account?";
+  $("auth-toggle").textContent = login ? "Create an account" : "Sign in";
   $("auth-toggle").hidden = recovery;
-  $("email-label").hidden = recovery; $("auth-email").hidden = recovery; $("auth-email").required = !recovery;
-  $("password-label").hidden = reset; $("auth-password").hidden = reset; $("auth-password").required = !reset;
+  const showEmail = !recovery && !link, showPassword = login || signup || recovery;
+  $("email-label").hidden = !showEmail; $("auth-email").hidden = !showEmail; $("auth-email").required = showEmail;
+  $("password-label").hidden = !showPassword; $("auth-password").hidden = !showPassword; $("auth-password").required = showPassword;
+  $("code-label").hidden = !code; $("auth-code").hidden = !code; $("auth-code").required = code;
   $("auth-password").minLength = signup || recovery ? 8 : 1;
   $("auth-password").autocomplete = signup || recovery ? "new-password" : "current-password";
-  $("forgot-password").hidden = signup || reset || recovery;
-  $("resend-confirmation").hidden = reset || recovery;
-  $("google-login").hidden = !config.google || reset || recovery; $("google-divider").hidden = $("google-login").hidden;
-  $("auth-password").value = ""; authNotice();
+  $("forgot-password").hidden = !login;
+  $("resend-confirmation").hidden = !(login || signup || mode === "confirm-code");
+  $("enter-code").hidden = !(login || signup || reset || link || mode === "recovery-code");
+  $("enter-code").textContent = mode === "recovery-code" ? "Request a new reset email" : (reset || mode === "recovery-link") ? "Enter password reset code" : "Enter email confirmation code";
+  $("google-login").hidden = !config.google || !(login || signup); $("google-divider").hidden = $("google-login").hidden;
+  $("auth-password").value = ""; $("auth-code").value = ""; authNotice();
 }
+function maySendEmail() {
+  const seconds = Math.ceil((emailCooldownUntil - Date.now()) / 1000);
+  if (seconds <= 0) return true;
+  authNotice("Wait " + seconds + " seconds before requesting another email. You can use the email already sent.");
+  return false;
+}
+function markEmailSent() { emailCooldownUntil = Date.now() + 60000; }
 function applySession(session, recovery = false) {
   if (recovery) {
+    if (authMode === "recovery" && state.session?.user?.id === session?.user?.id) { state.session = session; return; }
     state.session = session; state.epoch++; state.online = false; state.gemini = false;
     resetWorkspace(); setBusy(false); setStatus(); displayAuthMode("recovery");
     document.body.classList.add("auth-gated"); $("auth-screen").hidden = false; return;
@@ -288,35 +313,54 @@ function applySession(session, recovery = false) {
 }
 $("auth-form").addEventListener("submit", async e=>{
   e.preventDefault(); if (!auth || authWorking) return;
+  const mode = authMode;
+  if ((mode === "reset" || mode === "signup") && !maySendEmail()) return;
   authBusy(true); authNotice();
   const email = $("auth-email").value.trim(), password = $("auth-password").value;
   try {
-    if (authMode === "reset") {
+    if (mode === "reset") {
       const {error: failure} = await auth.auth.resetPasswordForEmail(email, {redirectTo: location.origin});
       if (failure) throw failure;
-      authNotice("", "If the account exists, a reset link has been sent. Check your email.");
-    } else if (authMode === "recovery") {
+      markEmailSent(); displayAuthMode("recovery-code");
+      authNotice("", "If the account exists, a reset email has been sent. Open the link or enter its code.");
+    } else if (mode === "recovery") {
       const {error: failure} = await auth.auth.updateUser({password});
       if (failure) throw failure;
       const {data} = await auth.auth.getSession();
       applySession(data.session);
-    } else if (authMode === "signup") {
+    } else if (mode === "signup") {
       const {data, error: failure} = await auth.auth.signUp({email,password,options:{emailRedirectTo:location.origin}});
       if (failure) throw failure;
       if (data.session) applySession(data.session);
-      else authNotice("", "Check your inbox and spam folder for a confirmation link before signing in. You can resend the link if needed.");
+      else {
+        markEmailSent(); displayAuthMode("confirm-code");
+        authNotice("", "Check your inbox and spam. Open the confirmation link or enter the code.");
+      }
+    } else if (["confirm-link","recovery-link","confirm-code","recovery-code"].includes(mode)) {
+      const payload = emailVerification(mode, email, $("auth-code").value.trim(), incomingLink);
+      const {data, error: failure} = await auth.auth.verifyOtp(payload);
+      if (failure) throw failure;
+      if (!data.session) throw new Error("No verified session was returned. Please try again.");
+      incomingLink = null;
+      applySession(data.session, payload.type === "recovery");
+      if (payload.type === "recovery") authNotice("", "Email verified. Choose your new password.");
     } else {
       const {data, error: failure} = await auth.auth.signInWithPassword({email,password});
       if (failure) throw failure;
       if (data.session) applySession(data.session);
     }
-  } catch(e) { authNotice(authErrorMessage(e)); }
-  finally { authBusy(false); }
+  } catch(e) {
+    if (mode === "confirm-link" || mode === "recovery-link") {
+      incomingLink = null;
+      displayAuthMode(mode === "recovery-link" ? "recovery-code" : "confirm-code");
+    }
+    authNotice(authErrorMessage(e));
+  } finally { authBusy(false); }
 });
 $("resend-confirmation").addEventListener("click", async ()=>{
-  if (!auth || authWorking || !["login", "signup"].includes(authMode)) return;
+  if (!auth || authWorking || !["login","signup","confirm-code"].includes(authMode)) return;
   const emailInput = $("auth-email");
-  if (!emailInput.reportValidity()) return;
+  if (!emailInput.reportValidity() || !maySendEmail()) return;
   authBusy(true); authNotice();
   try {
     const {error: failure} = await auth.auth.resend({
@@ -324,9 +368,14 @@ $("resend-confirmation").addEventListener("click", async ()=>{
       options: { emailRedirectTo: location.origin }
     });
     if (failure) throw failure;
-    authNotice("", "If confirmation is still needed, check your inbox and spam for a new link. Open the link, then sign in.");
+    markEmailSent(); displayAuthMode("confirm-code");
+    authNotice("", "If confirmation is still needed, check your inbox and spam for a new email. Open the link or enter its code.");
   } catch(e) { authNotice(authErrorMessage(e)); }
   finally { authBusy(false); }
+});
+$("enter-code").addEventListener("click", ()=>{
+  const mode = authMode; incomingLink = null;
+  displayAuthMode(mode === "recovery-code" ? "reset" : (mode === "reset" || mode === "recovery-link") ? "recovery-code" : "confirm-code");
 });
 $("google-login").addEventListener("click", async ()=>{
   if (!auth || !config.google || authWorking) return;
@@ -336,7 +385,7 @@ $("google-login").addEventListener("click", async ()=>{
     if (failure) throw failure;
   } catch(e) { authNotice(e.message); authBusy(false); }
 });
-$("auth-toggle").addEventListener("click", ()=>displayAuthMode(authMode === "login" ? "signup" : "login"));
+$("auth-toggle").addEventListener("click", ()=>{ incomingLink = null; displayAuthMode(authMode === "login" ? "signup" : "login"); });
 $("forgot-password").addEventListener("click", ()=>displayAuthMode("reset"));
 async function signOut() {
   if (!auth || state.busy) return;
@@ -349,16 +398,32 @@ async function signOut() {
 }
 $("sign-out").addEventListener("click", signOut);
 $("settings-signout").addEventListener("click", signOut);
-displayAuthMode("login");
+displayAuthMode(incomingLink && incomingLink.kind !== "error" ? incomingLink.kind : "login");
 if (!auth) { authNotice(config.issue); authBusy(false); }
 else {
   authBusy(true);
   auth.auth.onAuthStateChange((event, session)=>{
+    // Defer UI/session transitions outside the Supabase auth lock.
     setTimeout(()=>{
+      if (event === "INITIAL_SESSION") {
+        if (incomingLink && incomingLink.kind !== "error") {
+          displayAuthMode(incomingLink.kind);
+        } else {
+          const issue = incomingLink?.message; incomingLink = null;
+          applySession(session);
+          if (issue && !session) authNotice(issue);
+        }
+        authBusy(false); return;
+      }
+      // Explicit link/code verification and sign-in handlers apply their own
+      // sessions. An initial background refresh must not replace those screens.
+      if (event === "SIGNED_OUT") { incomingLink = null; applySession(null); authBusy(false); return; }
+      if (authWorking || incomingLink) return;
       if (event === "PASSWORD_RECOVERY") applySession(session, true);
-      else if (authMode === "recovery" && session && event !== "SIGNED_OUT") { state.session = session; }
-      else if (event === "INITIAL_SESSION" || event === "SIGNED_IN" || event === "SIGNED_OUT" || event === "TOKEN_REFRESHED") applySession(session);
-      authBusy(false);
+      else if (authMode === "recovery" && session) state.session = session;
+      else if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED") {
+        if (session) applySession(session);
+      }
     },0);
   });
 }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {trustedOrigin, readConfig, authErrorMessage} from "../auth.js";
+import {trustedOrigin, readConfig, authErrorMessage, readAuthLink, emailVerification} from "../auth.js";
 import {resolveTheme, themeChoice, themes} from "../theme.js";
 test("all six themes resolve and invalid value falls back",()=>{
   assert.equal(themes.length,6); assert.equal(themeChoice("invalid"),"forest");
@@ -19,8 +19,26 @@ test("require publishable key and explicit opt-in for Google",()=>{
 });
 
 test("authentication guidance preserves confirmation and rate limits",()=>{
-  assert.match(authErrorMessage({code:"email_not_confirmed"}), /Resend confirmation email/);
+  assert.match(authErrorMessage({code:"email_not_confirmed"}), /confirm your email/i);
   assert.match(authErrorMessage({message:"Email not confirmed"}), /confirm your email/);
-  assert.match(authErrorMessage({status:429}), /wait a few minutes/);
+  assert.match(authErrorMessage({status:429}), /wait a few minutes/i);
   assert.equal(authErrorMessage({message:"Invalid login credentials"}), "Invalid login credentials");
+});
+
+test("email links only select allowed explicit verification modes",()=>{
+  const tokenHash = "a".repeat(64);
+  const confirm = readAuthLink("https://example.com/#tb_action=confirm&tb_token="+tokenHash);
+  assert.deepEqual(emailVerification(confirm.kind, "", "", confirm), {type:"email", token_hash:tokenHash});
+  const recovery = readAuthLink("https://example.com/#tb_action=recovery&tb_token="+tokenHash);
+  assert.deepEqual(emailVerification(recovery.kind, "", "", recovery), {type:"recovery", token_hash:tokenHash});
+  assert.throws(()=>emailVerification("recovery-link", "", "", confirm));
+  assert.equal(readAuthLink("https://example.com/#tb_action=invalid&tb_token="+tokenHash).kind, "error");
+  assert.match(readAuthLink("https://example.com/#error_code=otp_expired").message, /expired/);
+  assert.equal(readAuthLink("https://example.com/"),null);
+});
+test("manual verification codes preserve the signup vs password reset flow",()=>{
+  assert.deepEqual(emailVerification("confirm-code","person@example.com","123456",null), {type:"email", email:"person@example.com", token:"123456"});
+  assert.deepEqual(emailVerification("recovery-code","person@example.com","123456",null), {type:"recovery", email:"person@example.com", token:"123456"});
+  assert.throws(()=>emailVerification("recovery-code","person@example.com","invalid",null));
+  assert.match(authErrorMessage({code:"over_email_send_rate_limit"}), /one hour/);
 });
