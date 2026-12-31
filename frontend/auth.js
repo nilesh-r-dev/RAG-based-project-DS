@@ -22,3 +22,12 @@ export function makeAuth(config) {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: "pkce" }
   });
 }
+
+export function authErrorMessage(error) {
+  const message = error?.message || "";
+  if (error?.code === "email_not_confirmed" || /email not confirmed/i.test(message))
+    return "Please confirm your email before signing in. Check your inbox and spam, or select Resend confirmation email.";
+  if (error?.code === "over_email_send_rate_limit" || error?.status === 429 || /rate limit/i.test(message))
+    return "Too many requests. Please wait a few minutes and try again.";
+  return message || "Authentication failed. Please try again.";
+}

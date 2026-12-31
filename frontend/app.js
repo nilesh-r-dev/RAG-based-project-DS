@@ -1,6 +1,6 @@
 "use strict";
 const $ = id => document.getElementById(id);
-import { readConfig, makeAuth } from "./auth.js";
+import { readConfig, makeAuth, authErrorMessage } from "./auth.js";
 import { resolveTheme, themeChoice } from "./theme.js";
 const config = readConfig(import.meta.env);
 const auth = makeAuth(config);
@@ -40,11 +40,11 @@ function error(message) {
 function setStatus() {
   const ready = state.online && state.gemini;
   $("connection-dot").classList.toggle("online", ready);
-  $("connection-text").textContent = !state.base ? "Backend not set" : !state.online ? "Backend offline" : state.gemini ? "Backend online" : "Gemini key missing";
+  $("connection-text").textContent = !state.base ? "Backend not set" : !state.online ? "Backend offline" : state.gemini ? "Backend online" : "AI service unavailable";
   $("setup-hint").hidden = ready;
-  $("setup-hint").querySelector("strong").textContent = state.online ? "Gemini is not configured." : "Study service unavailable.";
+  $("setup-hint").querySelector("strong").textContent = state.online ? "Study service unavailable." : "Study service unavailable.";
   $("setup-hint").querySelector("p").textContent = state.online
-    ? "Configure GEMINI_API_KEY on Render and retry."
+    ? "The AI service is not configured. Contact the administrator or retry later."
     : "The study service must be deployed and online before you can upload or ask questions.";
   $("settings-status").textContent = $("connection-text").textContent;
 }
@@ -213,7 +213,7 @@ async function connectToBackend() {
     await refreshDocuments(); await refreshChats();
     if (state.chats.length && !state.active) await loadChat(state.chats[0].id);
     if ($("settings-dialog").open) $("settings-dialog").close();
-    if (!state.gemini) error("The backend is online, but GEMINI_API_KEY is not configured.");
+    if (!state.gemini) error("The backend is online, but the AI service is not configured.");
   } catch(e) {
     if (epoch !== state.epoch) return;
     state.online = false; state.gemini = false; setStatus(); error(e.message);
@@ -245,7 +245,7 @@ function authNotice(problem = "", notice = "") {
 }
 function authBusy(value) {
   authWorking = value;
-  for (const id of ["auth-submit","auth-toggle","google-login","forgot-password","auth-email","auth-password"]) $(id).disabled = value || !auth;
+  for (const id of ["auth-submit","auth-toggle","google-login","forgot-password","resend-confirmation","auth-email","auth-password"]) $(id).disabled = value || !auth;
 }
 function displayAuthMode(mode) {
   authMode = mode;
@@ -261,6 +261,7 @@ function displayAuthMode(mode) {
   $("auth-password").minLength = signup || recovery ? 8 : 1;
   $("auth-password").autocomplete = signup || recovery ? "new-password" : "current-password";
   $("forgot-password").hidden = signup || reset || recovery;
+  $("resend-confirmation").hidden = reset || recovery;
   $("google-login").hidden = !config.google || reset || recovery; $("google-divider").hidden = $("google-login").hidden;
   $("auth-password").value = ""; authNotice();
 }
@@ -303,13 +304,28 @@ $("auth-form").addEventListener("submit", async e=>{
       const {data, error: failure} = await auth.auth.signUp({email,password,options:{emailRedirectTo:location.origin}});
       if (failure) throw failure;
       if (data.session) applySession(data.session);
-      else authNotice("", "Check your email for a confirmation link before signing in.");
+      else authNotice("", "Check your inbox and spam folder for a confirmation link before signing in. You can resend the link if needed.");
     } else {
       const {data, error: failure} = await auth.auth.signInWithPassword({email,password});
       if (failure) throw failure;
       if (data.session) applySession(data.session);
     }
-  } catch(e) { authNotice(e.message || "Authentication failed. Please try again."); }
+  } catch(e) { authNotice(authErrorMessage(e)); }
+  finally { authBusy(false); }
+});
+$("resend-confirmation").addEventListener("click", async ()=>{
+  if (!auth || authWorking || !["login", "signup"].includes(authMode)) return;
+  const emailInput = $("auth-email");
+  if (!emailInput.reportValidity()) return;
+  authBusy(true); authNotice();
+  try {
+    const {error: failure} = await auth.auth.resend({
+      type: "signup", email: emailInput.value.trim(),
+      options: { emailRedirectTo: location.origin }
+    });
+    if (failure) throw failure;
+    authNotice("", "If confirmation is still needed, check your inbox and spam for a new link. Open the link, then sign in.");
+  } catch(e) { authNotice(authErrorMessage(e)); }
   finally { authBusy(false); }
 });
 $("google-login").addEventListener("click", async ()=>{
@@ -349,13 +365,13 @@ else {
 function startUpload() {
   if (state.busy) return;
   if (!state.online) { openSettings(); return; }
-  if (!state.gemini) { error("The Gemini API key is not configured on your backend."); return; }
+  if (!state.gemini) { error("The AI service is not configured."); return; }
   $("files").click();
 }
 async function uploadFiles(files) {
   if (state.busy || !files.length) return;
   if (!state.online) { openSettings(); return; }
-  if (!state.gemini) { error("Configure the Gemini API key on the backend before uploading."); return; }
+  if (!state.gemini) { error("The AI service must be available before uploading."); return; }
   const status = $("upload-status"); status.hidden = false;
   if (files.length > 10) { status.textContent = "Choose up to 10 files at a time."; return; }
   if (files.reduce((sum, f)=>sum+f.size,0)>40*1024*1024) { status.textContent = "Total upload must not exceed 40 MB."; return; }
@@ -389,7 +405,7 @@ async function ask(event) {
   const question = $("question").value.trim();
   if (!question) return;
   if (!state.online) { openSettings(); return; }
-  if (!state.gemini) { error("Configure GEMINI_API_KEY on the backend before asking questions."); return; }
+  if (!state.gemini) { error("The AI service must be available before asking questions."); return; }
   if (!state.selected.size) { error("Upload and select at least one study material to ask a grounded question."); showDrawer("library-panel"); return; }
   const epoch = state.epoch;
   setBusy(true); error("");

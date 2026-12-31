@@ -11,13 +11,13 @@
 </head>
 <body class="auth-gated">
   <section id="auth-screen" class="auth-screen" aria-label="Sign in to Teach Buddy">
-    <div class="auth-header"><a class="auth-brand" href="/"><div class="logo" aria-hidden="true"><i></i><i></i><span>✦</span></div><strong>Teach Buddy<span>.</span></strong></a>
+    <div class="auth-header"><a class="auth-brand" href="/"><div class="logo" aria-hidden="true"><i></i><i></i><span>✦</span></div><strong>Teach Buddy <span>Chat</span></strong></a>
       <label class="theme-label"><span>Theme</span><select id="auth-theme-select" aria-label="Appearance theme"><option value="system">System</option><option value="light">Light</option><option value="forest">Forest</option><option value="ocean">Ocean</option><option value="lavender">Lavender</option><option value="midnight">Midnight</option></select></label>
     </div>
     <div class="auth-layout">
       <div class="auth-intro"><div class="hero-icon" aria-hidden="true"><div class="book-left"></div><div class="book-right"></div><span>✦</span></div>
         <h1>Learn from<br>your own notes.</h1><p>Turn PDFs and lecture transcripts into clear explanations, revision notes, and practice questions — with references to the original material.</p>
-        <div class="auth-benefits"><div><span>▤</span><strong>Multiple study materials</strong></div><div><span>✦</span><strong>Gemini-powered study assistant</strong></div><div><span>✓</span><strong>Private, account-based workspace</strong></div></div>
+        <div class="auth-benefits"><div><span>▤</span><strong>Multiple study materials</strong></div><div><span>✓</span><strong>Private, account-based workspace</strong></div></div>
       </div>
       <div class="auth-card">
         <h2 id="auth-title">Welcome back</h2><p id="auth-subtitle">Sign in to your Teach Buddy workspace.</p>
@@ -27,6 +27,7 @@
           <label for="auth-email" id="email-label">Email address</label><input id="auth-email" type="email" autocomplete="email" placeholder="you@example.com" required>
           <label for="auth-password" id="password-label">Password</label><input id="auth-password" type="password" autocomplete="current-password" placeholder="Enter your password" required>
           <button type="button" id="forgot-password" class="text-link forgot-password">Forgot password?</button>
+          <button type="button" id="resend-confirmation" class="text-link forgot-password">Resend confirmation email</button>
           <div id="auth-error" class="error" role="alert" hidden></div><div id="auth-message" class="auth-message" role="status" hidden></div>
           <button type="submit" class="primary auth-submit" id="auth-submit">Sign in</button>
         </form>
@@ -38,7 +39,7 @@
   <aside class="sidebar" id="sidebar" aria-label="Chat navigation">
     <a class="brand" href="/" aria-label="Teach Buddy Chat home">
       <div class="logo" aria-hidden="true"><i></i><i></i><span>✦</span></div>
-      <div><div class="brand-name">Teach Buddy<span>.</span></div><div class="brand-sub">Chat workspace</div></div>
+      <div><div class="brand-name">Teach Buddy <span>Chat</span></div><div class="brand-sub">Chat workspace</div></div>
     </a>
     <button class="new-chat" id="new-chat"><span class="plus">+</span> New chat</button>
     <div class="nav-heading"><span>Recent chats</span><span id="chat-count" class="muted-count">0</span></div>
@@ -116,7 +117,7 @@
       <button type="button" data-theme-choice="midnight"><i class="swatch midnight"></i>Midnight</button>
       <button type="button" data-theme-choice="system"><i class="swatch system"></i>System</button>
     </div>
-    <div class="connection-note"><strong>Service connection</strong><p id="settings-status">Checking backend…</p><p>Database and Gemini requests run on your secure backend. Your user account controls access to your study materials.</p></div>
+    <div class="connection-note"><strong>Service connection</strong><p id="settings-status">Checking backend…</p><p>Your account controls access to your study materials.</p></div>
     <div class="dialog-actions"><button type="button" class="secondary" id="settings-signout">Sign out</button><button type="button" class="primary" id="retry-backend">Retry connection</button></div>
   </dialog>
 </body>
