@@ -157,14 +157,19 @@ class SupabaseStore:
             raise CloudError("Invalid retrieval result.")
         return result
 
-    def ordered_chunks(self, document_ids, limit=121):
-        """Fetch chronological text for summaries; user JWT and owner filter stay enforced."""
-        if not document_ids:
+    def ordered_chunks(self, document_ids, limit=121, pages=None):
+        """Read exact indexed pages or chronological text with the user JWT and owner filter."""
+        if not document_ids or pages == []:
             return []
         ids = [uuid_string(d) for d in document_ids]
+        filters = {}
+        if pages is not None:
+            if any(type(page) is not int or page < 1 for page in pages):
+                raise InputError("Choose a valid PDF page number.")
+            filters["page"] = "in.(" + ",".join(str(p) for p in pages) + ")"
         return self._rows("tb_chunks", self._owner(
             select="document_id,position,text,page,video_number,title,start,end",
-            document_id="in.(" + ",".join(ids) + ")", order="document_id,position", limit=limit))
+            document_id="in.(" + ",".join(ids) + ")", order="document_id,position", limit=limit, **filters))
 
     def new_chat(self):
         result = self._request("POST", "tb_chats", params={"select": self.CHAT_FIELDS},
@@ -187,7 +192,7 @@ class SupabaseStore:
 
     def recent_messages(self, chat_id):
         rows = self._rows("tb_messages", self._owner(chat_id=f"eq.{uuid_string(chat_id)}",
-                                                    select="role,content",order="id.desc",limit=6))
+                                                    select="role,content,sources",order="id.desc",limit=6))
         return list(reversed(rows))
 
     def save_turn(self, chat_id, question, answer, sources):

@@ -220,9 +220,15 @@ class Database:
             by_id = {r["id"]: dict(r) for r in rows}
             return [by_id[cid] for cid in ranked]
 
-    def ordered_chunks(self, document_ids, limit=121):
-        """Read attached material in document/segment order without loading vectors."""
+    def ordered_chunks(self, document_ids, limit=121, pages=None):
+        """Read exact indexed pages or chronological material without loading vectors."""
         scope, params = self._scope(document_ids)
+        if pages is not None:
+            if not pages:
+                return []
+            clause = "c.page IN (" + ",".join("?" for _ in pages) + ")"
+            scope += (" AND " if scope else " WHERE ") + clause
+            params = [*params, *pages]
         with self.connect() as con:
             return [dict(r) for r in con.execute(
                 ROW_SELECT + scope + " ORDER BY c.document_id,c.position LIMIT ?", [*params, limit]

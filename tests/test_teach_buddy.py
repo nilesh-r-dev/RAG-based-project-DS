@@ -17,6 +17,7 @@ from teach_buddy.gemini import Gemini, ProviderError, clean_answer, complete_ans
 from teach_buddy.ingest import InputError, pdf_chunks, split_text, transcript_chunks
 from teach_buddy.main import create_app
 from teach_buddy.rag import NO_EVIDENCE, RAG
+from teach_buddy.query_intent import page_reference
 
 
 def pdf(texts):
@@ -348,6 +349,98 @@ class TeachBuddyTests(unittest.TestCase):
         self.assertEqual(len(calls),2)
         self.assertFalse(complete_answer("Strings can be created using `"))
         self.assertTrue(complete_answer("Use `str()` to convert a number."))
+
+    def test_exact_page_intent_variants(self):
+        for phrase in ("what topic in first page", "page 1", "page no. 1", "1st page", "page one"):
+            self.assertEqual(page_reference(phrase), (1,))
+        self.assertEqual(page_reference("second page"), (2,))
+        self.assertEqual(page_reference("last page"), ("last",))
+        self.assertEqual(page_reference("next page"), ("next",))
+        self.assertEqual(page_reference("pages 2 to 4"), (2,3,4))
+        self.assertEqual(page_reference("pages 1, 2 and 3"), (1,2,3))
+        self.assertIsNone(page_reference("write a web page 1"))
+        self.assertIsNone(page_reference("what is recursion?"))
+        with self.assertRaises(InputError): page_reference("pages 1-100")
+
+    def test_exact_first_page_bypasses_vector_search_and_old_wrong_answer(self):
+        chat = self.db.new_chat()
+        doc = self.rag.ingest("python book.pdf", pdf([
+            "Introduction to Python and Programming",
+            "Variables and Operators",
+            "Recursion examples",
+        ]), chat["id"])["document"]
+        self.db.save_turn(chat["id"], "What is in page 1?", "Variables and Operators (incorrect old response)", [])
+        calls = self.fake.calls
+        def answer(question, evidence, history):
+            self.assertEqual(history, [])
+            self.assertIn("exact physical PDF page", question)
+            self.assertEqual([r["page"] for r in evidence], [1])
+            self.assertEqual(evidence[0]["document_id"], doc["id"])
+            return {"supported": True, "answer": evidence[0]["text"] + " [1]", "citations": [1]}
+        self.fake.answer = answer
+        result = self.rag.ask(chat["id"], "what topic in first page")
+        self.assertIn("Introduction to Python and Programming", result["answer"])
+        self.assertNotIn("Variables", result["answer"])
+        self.assertEqual(result["sources"][0]["page"], 1)
+        self.assertEqual(self.fake.calls, calls)
+        self.assertEqual(self.fake.general_calls, 0)
+        simpler = self.rag.ask(chat["id"], "i cant understand")
+        self.assertEqual(simpler["sources"][0]["page"], 1)
+        self.assertEqual(self.fake.calls, calls)
+
+    def test_page_not_found_does_not_guess_or_search_other_pages(self):
+        chat = self.db.new_chat()
+        self.rag.ingest("python book.pdf", pdf(["Intro", "", "Loops"]), chat["id"])
+        calls = self.fake.calls
+        missing = self.rag.ask(chat["id"], "what topic on page 10")
+        self.assertIn("has 3 PDF pages", missing["answer"])
+        self.assertFalse(missing["sources"])
+        blank = self.rag.ask(chat["id"], "explain page 2")
+        self.assertIn("No readable indexed text", blank["answer"])
+        self.assertFalse(blank["sources"])
+        self.assertEqual(self.fake.calls, calls)
+        self.assertEqual(self.fake.general_calls, 0)
+        self.assertIn("Switch Answer mode", self.rag.ask(chat["id"], "what topic in first page", mode="general")["answer"])
+
+    def test_exact_pages_multi_document_and_relative_navigation(self):
+        a, b = self.db.new_chat(), self.db.new_chat()
+        python = self.rag.ingest("python book.pdf", pdf(["Python introduction", "Variables", "Loops"]), a["id"])["document"]
+        other = self.rag.ingest("other book.pdf", pdf(["Another topic"]), a["id"])["document"]
+        self.rag.ingest("private.pdf", pdf(["Private material"]), b["id"])
+        self.assertIn("Which PDF", self.rag.ask(a["id"], "first page")["answer"])
+        result = self.rag.ask(a["id"], "What is in the first page of python book.pdf?")
+        self.assertEqual(result["sources"][0]["document_id"], python["id"])
+        result = self.rag.ask(a["id"], "next page")
+        self.assertEqual(result["sources"][0]["page"], 2)
+        result = self.rag.ask(a["id"], "last page of python book.pdf")
+        self.assertEqual(result["sources"][0]["page"], 3)
+        result = self.rag.ask(a["id"], "page 1 of private.pdf")
+        self.assertIn("isn't attached", result["answer"])
+        self.assertFalse(result["sources"])
+
+    def test_doc_summary_typo_identity_and_followup(self):
+        chat = self.db.new_chat()
+        self.rag.ingest("python book.pdf", pdf(["Introduction","Variables","Recursion"]), chat["id"])
+        calls = self.fake.calls
+        result = self.rag.ask(chat["id"], "what is your name")
+        self.assertEqual(result["answer"], "My name is **Teach Buddy Chat**.")
+        self.assertEqual(result["sources"], [])
+        self.assertEqual(self.fake.calls, calls)
+        self.rag.ask(chat["id"], "make sumari pdf")
+        self.assertEqual([r["page"] for r in self.fake.last_evidence], [1,2,3])
+        self.rag.ask(chat["id"], "give me summary of provided doc")
+        self.assertEqual([r["page"] for r in self.fake.last_evidence], [1,2,3])
+        self.assertEqual(self.fake.calls, calls)
+
+    def test_page_answer_invalid_citations_preserves_verified_page_reference(self):
+        chat = self.db.new_chat()
+        self.rag.ingest("python book.pdf", pdf(["Introduction", "Variables"]), chat["id"])
+        self.fake.invalid=True
+        res=self.rag.ask(chat["id"], "what topic in first page")
+        self.assertIn("couldn't produce a verified explanation", res["answer"])
+        self.assertIn("page 1", res["answer"])
+        self.assertEqual(res["sources"][0]["page"],1)
+        self.assertEqual(self.fake.general_calls,0)
 
     def test_gemini_http_protocol(self):
         calls = []

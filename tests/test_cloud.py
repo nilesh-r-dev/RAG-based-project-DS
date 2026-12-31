@@ -84,3 +84,17 @@ class CloudApiTests(unittest.TestCase):
             return httpx.Response(200,json=[{"document_id":doc,"position":0,"text":"First"}])
         with httpx.Client(transport=httpx.MockTransport(handler)) as client:
             self.assertEqual(SupabaseStore(self.settings,client,"user-token",self.uid).ordered_chunks([doc])[0]["text"],"First")
+
+    def test_exact_pdf_page_filter_is_owner_scoped(self):
+        doc=str(uuid4())
+        def handler(request):
+            self.assertEqual(request.url.path,"/rest/v1/tb_chunks")
+            self.assertEqual(request.url.params["user_id"],"eq."+self.uid)
+            self.assertEqual(request.url.params["document_id"],"in.("+doc+")")
+            self.assertEqual(request.url.params["page"],"in.(1,3)")
+            self.assertEqual(request.url.params["order"],"document_id,position")
+            self.assertNotIn("embedding",request.url.params["select"])
+            return httpx.Response(200,json=[{"document_id":doc,"position":0,"page":1,"text":"Introduction"}])
+        with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+            store=SupabaseStore(self.settings,client,"user-token",self.uid)
+            self.assertEqual(store.ordered_chunks([doc],pages=[1,3])[0]["page"],1)
