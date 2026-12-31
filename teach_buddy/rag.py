@@ -1,8 +1,9 @@
 import hashlib
+import logging
 import re
 from pathlib import PurePosixPath
 
-from .gemini import clean_answer
+from .gemini import SummaryFormatError, clean_answer
 from .query_intent import page_reference, followup_question, identity_question, mentioned_documents
 from .ingest import InputError, pdf_chunks, transcript_chunks, VIDEO_MIMES, video_chunks
 
@@ -10,6 +11,7 @@ SUMMARY_PATTERN = re.compile(r"\b(?:summari[sz]e|summery|summary|summeri[sz]e|su
 MATERIAL_PATTERN = re.compile(r"\b(?:pdfs?|files?|docs?|documents?|materials?|videos?|notes?|books?|textbooks?|lectures?|transcripts?)\b|वीडियो", re.I)
 VIDEO_PATTERN = re.compile(r"\b(?:videos?|lectures?|transcripts?)\b|वीडियो", re.I)
 SUMMARY_MAX_CHUNKS, SUMMARY_MAX_CHARS = 120, 100_000
+logger = logging.getLogger(__name__)
 
 SOURCE_PATTERN = re.compile(
     r"\b(?:my|this|these|the|uploaded|attached|selected|provided|above)\s+(?:study\s+)?(?:pdfs?|files?|docs?|documents?|materials?|videos?|notes?|books?|textbooks?|lectures?|transcripts?)\b"
@@ -116,6 +118,53 @@ class RAG:
         results, partial = self._bounded_rows(all_rows, attached)
         return results, partial, " ".join(unavailable)
 
+    @staticmethod
+    def _cited_sources(response, evidence, *, require_inline=True):
+        ids = response.get("citations", [])
+        if (response.get("supported") is not True or not isinstance(ids, list) or not ids
+                or any(type(i) is not int or not 1 <= i <= len(evidence) for i in ids)):
+            return "", []
+        proposed = clean_answer(response.get("answer", ""))
+        if not proposed:
+            return "", []
+        if require_inline:
+            inline = {int(x) for x in re.findall(r"\[(\d+)\]", proposed)}
+            if not inline or inline != set(ids):
+                return "", []
+        translations = {}
+        for item in (response.get("translations", []) if isinstance(response.get("translations"), list) else []):
+            if (isinstance(item, dict) and type(item.get("id")) is int
+                    and item["id"] in ids and isinstance(item.get("text"), str) and item["text"].strip()):
+                translations[item["id"]] = item["text"].strip()[:3000]
+        return proposed, [{**evidence[i-1], **({"translated_text": translations[i]}
+                           if i in translations else {})} for i in dict.fromkeys(ids)]
+
+    @staticmethod
+    def _extractive_overview(evidence):
+        """Last resort if the summary output is unusable: show actual source excerpts,
+        not an invented synthesis or a misleading claim of missing material.
+        """
+        grouped = {}
+        for row in evidence:
+            grouped.setdefault(row["document_id"], []).append(row)
+        # Sample across the available text, including the end and every included file.
+        per_doc = max(1, 10 // len(grouped))
+        sources, bullets = [], []
+        for rows in grouped.values():
+            count = min(per_doc, len(rows))
+            indexes = [0] if count == 1 else [round(i * (len(rows)-1) / (count-1)) for i in range(count)]
+            bullets.append("### " + rows[0]["name"])
+            for j in indexes:
+                row = rows[j]
+                words = row["text"].split()
+                excerpt = " ".join(words[:42]) + ("…" if len(words) > 42 else "")
+                location = f"Page {row['page']}" if row["kind"] == "pdf" else "Transcript segment"
+                bullets.append(f"- **{location}:** {excerpt} [{row['id']}]")
+                sources.append(row)
+        return ("I found your indexed material, but the AI could not complete a verified summary. "
+                "Here is a source-based overview using representative excerpts in their original language. "
+                "Ask about a specific section for an explanation in English.\n\n" + "\n".join(bullets), sources)
+
     def ask(self, chat_id, question, document_ids=None, mode="auto"):
         question = question.strip()
         if not question:
@@ -146,7 +195,10 @@ class RAG:
             if pages and pages[0] in ("next", "previous"):
                 cited_pages = sorted({r["page"] for r in prior_sources if type(r.get("page")) is int})
                 pages = tuple(cited_pages) or None
-        summary = bool(SUMMARY_PATTERN.search(question) and MATERIAL_PATTERN.search(question))
+        summary = bool(SUMMARY_PATTERN.search(question) and (
+            MATERIAL_PATTERN.search(question)
+            or (attached and re.fullmatch(r"\s*(?:please\s+)?(?:summari[sz]e|summarize|summary|recap)(?:\s+(?:it|this|that|everything))?\s*[?.!]*", question, re.I))
+        ))
         if followup and not pages and SUMMARY_PATTERN.search(previous) and MATERIAL_PATTERN.search(previous):
             summary = True
         source_request = bool(pages or summary or SOURCE_PATTERN.search(question)
@@ -196,8 +248,14 @@ class RAG:
                            or attached[doc_id]["kind"] in ("video", "transcript")]
             if re.search(r"\bpdfs?\b", scope_text, re.I):
                 summary_ids = [d for d in summary_ids if attached[d]["kind"] == "pdf"]
+            if not summary_ids:
+                return self._finish(chat_id, question, "No attached materials match the requested document type. Attach the relevant file from Stored documents.")
             rows = self.db.ordered_chunks(summary_ids, SUMMARY_MAX_CHUNKS + 1)
+            rows = [r for r in rows if r.get("document_id") in summary_ids and r.get("text", "").strip()]
             results, partial = self._bounded_rows(rows, attached)
+            if not results:
+                return self._finish(chat_id, question, "The attached material has no readable indexed text. Check the document in Stored documents; scanned PDFs may need OCR.")
+
             model_question += "\nSummarize the supplied indexed segments in chronological order, including the final topics."
         else:
             query = previous[:500] + "\nFollow-up: " + question if followup else question
@@ -215,24 +273,25 @@ class RAG:
             for i, r in enumerate(results, 1)
         ]
         answer, sources = NO_EVIDENCE, []
-        if evidence:
-            # Exact page and summary tasks are standalone evidence operations. Do not
-            # let previous inaccurate answers influence the source-specific explanation.
-            response = self.provider.answer(model_question, evidence, [] if pages or summary else history)
-            ids = response.get("citations", [])
-            if (response.get("supported") is True and isinstance(ids, list) and ids
-                    and all(type(i) is int and 1 <= i <= len(evidence) for i in ids)):
-                proposed = clean_answer(response.get("answer", ""))
-                inline = {int(x) for x in re.findall(r"\[(\d+)\]", proposed)}
-                if proposed and inline and inline == set(ids):
-                    answer = proposed
-                    translations = {}
-                    for item in (response.get("translations", []) if isinstance(response.get("translations"), list) else []):
-                        if (isinstance(item, dict) and type(item.get("id")) is int
-                                and item["id"] in ids and isinstance(item.get("text"), str) and item["text"].strip()):
-                            translations[item["id"]] = item["text"].strip()[:3000]
-                    sources = [{**evidence[i-1], **({"translated_text": translations[i]}
-                                if i in translations else {})} for i in dict.fromkeys(ids)]
+        if summary and not pages and evidence:
+            try:
+                response = self.provider.summarize(model_question, evidence)
+                # The summary renderer already adds citations from the structured section source IDs.
+                # Do not reject a valid summary because of a separate regex over prose/code.
+                answer, sources = self._cited_sources(response, evidence, require_inline=False)
+            except SummaryFormatError:
+                logger.warning("Summary response format invalid after retry")
+                answer, sources = "", []
+            if not sources:
+                logger.warning("Summary has no validated citations; using source excerpts")
+                answer, sources = self._extractive_overview(evidence)
+        elif evidence:
+            # Exact page tasks are standalone evidence operations. Do not let earlier
+            # inaccurate answers influence the source-specific explanation.
+            response = self.provider.answer(model_question, evidence, [] if pages else history)
+            proposed, sources = self._cited_sources(response, evidence)
+            if sources:
+                answer = proposed
         if not sources and pages and evidence:
             # The page exists; show the verified source rather than fabricate a topic.
             first = evidence[0]

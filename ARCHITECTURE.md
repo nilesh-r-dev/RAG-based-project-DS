@@ -148,3 +148,7 @@ The generation instructions require English explanations for multilingual questi
 ## v5.2 Location-aware retrieval
 
 A deterministic intent parser identifies numbered, ordinal, relative and range-based PDF page questions before semantic retrieval. For explicit page requests, RAG verifies attachment ownership, resolves physical page numbers from document metadata and reads only matching page chunks using the existing user JWT and owner/document/page filters. No embedding call is needed. Exact-page generation receives only those chunks without previous assistant answers, and cannot fall back to unsupported general knowledge. Missing pages are reported with actual page counts or OCR guidance. No database schema or embedding migration is needed.
+
+## v5.3 Summary-specific generation
+
+The full-material branch reads the same chronological, chat-scoped evidence without embedding the summary query. A dedicated structured generation schema produces sections with headings, English explanations and source IDs. The server validates each ID against the evidence set and appends the actual references to the rendered section, using those same IDs to populate the source list. Invalid structured output gets one bounded retry; persistent format or citation failures produce a clearly labeled extractive overview of the available indexed evidence, not an unrelated general answer or a false missing-material message. Transport, quota and safety failures remain explicit provider errors. No database changes are required.

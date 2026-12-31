@@ -61,6 +61,9 @@ class FakeGemini:
         self.last_history = history
         return "Detailed general explanation of " + question
 
+    def summarize(self, question, evidence):
+        return self.answer(question, evidence, [])
+
     def answer(self, question, evidence, history):
         self.last_evidence = evidence
         if self.invalid:
@@ -431,6 +434,101 @@ class TeachBuddyTests(unittest.TestCase):
         self.rag.ask(chat["id"], "give me summary of provided doc")
         self.assertEqual([r["page"] for r in self.fake.last_evidence], [1,2,3])
         self.assertEqual(self.fake.calls, calls)
+
+    def test_summary_sections_are_rendered_with_citations_by_backend(self):
+        chat = self.db.new_chat()
+        pages = [f"Python lesson {n} with key study concepts." for n in range(1,82)]
+        self.rag.ingest("python book.pdf", pdf(pages), chat["id"])
+        requests = []
+        def handler(request):
+            body = json.loads(request.content)
+            requests.append(body)
+            payload = json.loads(body["contents"][0]["parts"][0]["text"])
+            self.assertEqual(len(payload["evidence"]), 81)
+            self.assertEqual(payload["evidence"][0]["page"], 1)
+            self.assertEqual(payload["evidence"][-1]["page"], 81)
+            self.assertNotIn("conversation", payload)
+            self.assertIn("sections", body["generationConfig"]["responseSchema"]["properties"])
+            data = {"sections": [
+                {"heading": "Early lessons", "text": "Foundations and core study concepts.", "source_ids": [1]},
+                {"heading": "Later lessons", "text": "Later Python concepts.", "source_ids": [40,81]},
+            ], "translations": []}
+            return httpx.Response(200, json={"candidates": [{"finishReason": "STOP",
+                "content": {"parts": [{"text": json.dumps(data)}]}}]})
+        rag = RAG(self.settings, self.db, Gemini(self.settings, transport=httpx.MockTransport(handler)))
+        result = rag.ask(chat["id"], "Summarize the provided document")
+        self.assertEqual([row["page"] for row in result["sources"]], [1,40,81])
+        self.assertIn("Later Python concepts", result["answer"])
+        self.assertIn("[40] [81]", result["answer"])
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(self.db.messages(chat["id"])[-1]["content"], result["answer"])
+
+    def test_summary_retries_invalid_reference_then_succeeds(self):
+        chat = self.db.new_chat()
+        self.rag.ingest("python book.pdf", pdf(["Introduction", "Variables", "Recursion"]), chat["id"])
+        calls = []
+        def handler(request):
+            calls.append(json.loads(request.content))
+            data = {"sections": [{"heading": "Summary", "text": "Introduction to Python",
+                                   "source_ids": [999] if len(calls) == 1 else [1]}], "translations": []}
+            return httpx.Response(200, json={"candidates": [{"finishReason": "STOP",
+                "content": {"parts": [{"text": json.dumps(data)}]}}]})
+        result = RAG(self.settings, self.db, Gemini(self.settings, transport=httpx.MockTransport(handler))).ask(
+            chat["id"], "Summarize the provided document")
+        self.assertEqual(len(calls),2)
+        self.assertEqual(result["sources"][0]["page"],1)
+        self.assertIn("Introduction to Python",result["answer"])
+        self.assertNotIn("[999]",result["answer"])
+
+    def test_summary_invalid_output_has_grounded_extractive_overview(self):
+        chat = self.db.new_chat()
+        self.rag.ingest("python book.pdf", pdf(["Introduction to Python", "Variables and operators", "Recursion"]), chat["id"])
+        self.fake.invalid = True
+        result = self.rag.ask(chat["id"], "Summarize the provided document")
+        self.assertNotIn(NO_EVIDENCE, result["answer"])
+        self.assertIn("AI could not complete a verified summary",result["answer"])
+        self.assertIn("Introduction to Python",result["answer"])
+        self.assertIn("Recursion",result["answer"])
+        self.assertNotIn("[999]",result["answer"])
+        self.assertEqual([r["page"] for r in result["sources"]], [1,2,3])
+        self.assertEqual(self.fake.general_calls,0)
+
+    def test_summary_empty_provider_sections_use_excerpts_after_retry(self):
+        chat = self.db.new_chat()
+        self.rag.ingest("python book.pdf", pdf(["Introduction", "Variables", "Recursion"]), chat["id"])
+        calls = []
+        def handler(request):
+            calls.append(request)
+            return httpx.Response(200, json={"candidates": [{"finishReason": "STOP",
+                "content": {"parts": [{"text": json.dumps({"sections": [], "translations": []})}]}}]})
+        result = RAG(self.settings, self.db, Gemini(self.settings, transport=httpx.MockTransport(handler))).ask(
+            chat["id"], "Summarize the provided document")
+        self.assertEqual(len(calls),2)
+        self.assertIn("source-based overview",result["answer"])
+        self.assertEqual([r["page"] for r in result["sources"]], [1,2,3])
+
+    def test_summary_provider_quota_is_not_disguised_as_missing_document(self):
+        chat = self.db.new_chat()
+        self.rag.ingest("python book.pdf", pdf(["Introduction"]), chat["id"])
+        calls = []
+        def handler(request):
+            calls.append(request)
+            return httpx.Response(429, json={"error": {"message": "quota"}})
+        rag = RAG(self.settings, self.db, Gemini(self.settings, transport=httpx.MockTransport(handler)))
+        with self.assertRaisesRegex(ProviderError, "usage limit"):
+            rag.ask(chat["id"], "Summarize the provided document")
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(self.db.messages(chat["id"]), [])
+
+    def test_summary_only_requested_material_and_no_matching_type(self):
+        chat, unrelated = self.db.new_chat(), self.db.new_chat()
+        self.rag.ingest("python book.pdf", pdf(["Introduction"]), chat["id"])
+        self.rag.ingest("another.pdf", pdf(["Private content"]), unrelated["id"])
+        result = self.rag.ask(chat["id"], "summarize the video")
+        self.assertIn("No attached materials match", result["answer"])
+        self.assertFalse(result["sources"])
+        result = self.rag.ask(chat["id"], "summarize it")
+        self.assertEqual([r["name"] for r in result["sources"]], ["python book.pdf"])
 
     def test_page_answer_invalid_citations_preserves_verified_page_reference(self):
         chat = self.db.new_chat()
