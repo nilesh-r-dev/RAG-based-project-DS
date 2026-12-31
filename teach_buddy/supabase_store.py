@@ -110,17 +110,22 @@ class SupabaseStore:
     def documents(self):
         return self._rows("tb_documents", self._owner(select=self.DOC_FIELDS, order="created_at.desc,id", limit=100))
 
-    def add_document(self, name, kind, digest, file_size, pages, skipped, chunks, vectors):
+    def add_document(self, name, kind, digest, file_size, pages, skipped, chunks, vectors, chat_id=None):
         if not chunks or len(chunks) != len(vectors):
             raise InputError("The document has no valid embeddings.")
         payload = []
         for chunk, vector in zip(chunks, vectors):
             normalized = self._vector(vector)
             payload.append({**asdict(chunk), "embedding": normalized})
-        result = self._request("POST", "rpc/tb_ingest_document", data={
+        data = {
             "p_name": name, "p_kind": kind, "p_sha256": digest, "p_bytes": file_size,
             "p_pages": pages, "p_skipped_pages": skipped, "p_chunks": payload,
-        })
+        }
+        path = "rpc/tb_ingest_document"
+        if chat_id:
+            path = "rpc/tb_ingest_chat_document"
+            data["p_chat_id"] = uuid_string(chat_id)
+        result = self._request("POST", path, data=data)
         if not isinstance(result, dict) or not isinstance(result.get("document"), dict):
             raise CloudError("Invalid document-ingestion result.")
         return result["document"], bool(result["duplicate"])
@@ -186,8 +191,11 @@ class SupabaseStore:
     def chat_documents(self, chat_id):
         rows = self._rows("tb_chat_documents", self._owner(chat_id=f"eq.{uuid_string(chat_id)}",
                          select="document_id", limit=100))
-        ids = {r["document_id"] for r in rows}
-        return [d for d in self.documents() if d["id"] in ids]
+        ids = [uuid_string(r["document_id"]) for r in rows]
+        if not ids:
+            return []
+        return self._rows("tb_documents", self._owner(select=self.DOC_FIELDS,
+            id="in.(" + ",".join(ids) + ")", order="created_at.desc,id", limit=100))
 
     def attach_document(self, chat_id, document_id):
         self._request("POST", "tb_chat_documents", data={"user_id": self.user_id,

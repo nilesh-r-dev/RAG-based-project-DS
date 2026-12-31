@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from threading import Lock
 from time import monotonic
+from typing import Literal
 
 import httpx
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
@@ -27,6 +28,7 @@ class AskRequest(BaseModel):
     chat_id: str
     question: str = Field(min_length=1, max_length=4000)
     document_ids: list[str] | None = Field(default=None, max_length=500)
+    mode: Literal["auto", "materials", "general"] = "auto"
 
 
 class RenameRequest(BaseModel):
@@ -75,7 +77,7 @@ def create_app(settings=None, provider=None, *, cloud_transport=None):
             if client:
                 client.close()
 
-    app = FastAPI(title="Teach Buddy Chat", version="4.0.0", lifespan=lifespan)
+    app = FastAPI(title="Teach Buddy Chat", version="5.0.0", lifespan=lifespan)
     if settings.frontend_origins:
         app.add_middleware(CORSMiddleware, allow_origins=list(settings.frontend_origins),
                            allow_credentials=False, allow_methods=["GET","POST","PATCH","DELETE","OPTIONS"],
@@ -119,7 +121,7 @@ def create_app(settings=None, provider=None, *, cloud_transport=None):
 
     @app.get("/api/health")
     def health():
-        return {"status": "ok", "version": "4.0.0", "ai_ready": bool(settings.api_key), "gemini_configured": bool(settings.api_key), "model": settings.model,
+        return {"status": "ok", "version": "5.0.0", "ai_ready": bool(settings.api_key), "gemini_configured": bool(settings.api_key), "model": settings.model,
                 "embedding_model": settings.embedding_model, "database": "Supabase PostgreSQL" if cloud else "SQLite",
                 "auth_required": cloud}
 
@@ -222,7 +224,7 @@ def create_app(settings=None, provider=None, *, cloud_transport=None):
     @app.post("/api/chat")
     def ask(request: AskRequest, db=Depends(get_database)):
         bound_rate(db, "ask", 30, 600)
-        return RAG(settings, db, provider).ask(request.chat_id, request.question, request.document_ids)
+        return RAG(settings, db, provider).ask(request.chat_id, request.question, request.document_ids, request.mode)
 
     @app.get("/", include_in_schema=False)
     def home():

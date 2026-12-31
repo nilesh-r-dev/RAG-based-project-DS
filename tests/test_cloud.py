@@ -45,3 +45,30 @@ class CloudApiTests(unittest.TestCase):
             self.assertEqual(client.options("/api/documents",headers=headers).headers["access-control-allow-origin"], headers["Origin"])
             headers["Origin"]="https://untrusted.example"
             self.assertNotIn("access-control-allow-origin",client.options("/api/documents",headers=headers).headers)
+
+
+    def test_owner_scoped_attachment_reload_and_atomic_ingestion(self):
+        from teach_buddy.ingest import Chunk
+        import json
+        doc,chat=str(uuid4()),str(uuid4())
+        def handler(request):
+            assert request.headers["Authorization"]=="Bearer user-token"
+            if request.url.path.endswith("/tb_chat_documents"):
+                self.assertEqual(request.url.params["chat_id"],"eq."+chat)
+                self.assertEqual(request.url.params["user_id"],"eq."+self.uid)
+                return httpx.Response(200,json=[{"document_id":doc}])
+            if request.url.path.endswith("/tb_documents"):
+                self.assertEqual(request.url.params["id"],"in.("+doc+")")
+                self.assertEqual(request.url.params["user_id"],"eq."+self.uid)
+                return httpx.Response(200,json=[{"id":doc,"name":"notes.pdf"}])
+            self.assertTrue(request.url.path.endswith("/rpc/tb_ingest_chat_document"))
+            data=json.loads(request.content)
+            self.assertEqual(data["p_chat_id"],chat)
+            self.assertEqual(len(data["p_chunks"][0]["embedding"]),768)
+            return httpx.Response(200,json={"document":{"id":doc},"duplicate":False})
+        with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+            store=SupabaseStore(self.settings,client,"user-token",self.uid)
+            self.assertEqual(store.chat_documents(chat)[0]["id"],doc)
+            saved,duplicate=store.add_document("notes.pdf","pdf","0"*64,100,1,[],[Chunk("test",page=1)],[np.ones(768)],chat_id=chat)
+            self.assertEqual(saved["id"],doc)
+            self.assertFalse(duplicate)

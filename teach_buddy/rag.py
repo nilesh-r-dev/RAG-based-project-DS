@@ -39,39 +39,51 @@ class RAG:
             chunks, pages, skipped = video_chunks(records, name, self.settings.max_chunks)
             kind = "video"
         vectors = self.provider.embed([chunk.text for chunk in chunks])
-        doc, duplicate = self.db.add_document(name, kind, digest, len(data), pages, skipped, chunks, vectors)
-        if chat_id:
-            self.db.attach_document(chat_id, doc["id"])
+        doc, duplicate = self.db.add_document(name, kind, digest, len(data), pages, skipped, chunks, vectors, chat_id=chat_id)
         return {"document": doc, "duplicate": duplicate}
 
-    def ask(self, chat_id, question, document_ids):
+    def ask(self, chat_id, question, document_ids=None, mode="auto"):
         question = question.strip()
         if not question:
             raise InputError("Enter a question.")
         if not self.db.chat_exists(chat_id):
             raise InputError("Chat not found.")
+        if mode not in ("auto", "materials", "general"):
+            raise InputError("Choose a valid answer mode.")
+
+        messages = self.db.recent_messages(chat_id) if hasattr(self.db, "recent_messages") else self.db.messages(chat_id)[-6:]
+        history = [{"role": row["role"], "text": row["content"][:2200]} for row in messages]
+        # Fetch the authoritative associations from the database on every turn.
         all_ids = {doc["id"] for doc in self.db.chat_documents(chat_id)}
         if document_ids is not None and not set(document_ids).issubset(all_ids):
             raise InputError("A selected document is not attached to this chat.")
-        if not all_ids or document_ids == []:
-            answer, sources = "Attach a PDF, lecture transcript, or video to this chat to start asking questions.", []
+        selected_ids = list(all_ids) if document_ids is None else document_ids
+        # Explicit references must never be answered as though we had read a missing file.
+        source_request = bool(re.search(
+            r"\b(?:my|this|these|the|uploaded|attached|selected|provided|above)\s+(?:study\s+)?(?:pdfs?|files?|documents?|materials?|videos?|notes?|textbooks?|lecture(?:s|\s+transcripts?)?)\b|\b(?:from|according to|based on)\s+(?:the\s+)?(?:pdf|document|video|lecture|notes|materials)\b",
+            question, re.I))
+        answer, sources = NO_EVIDENCE, []
+        if mode == "general":
+            answer = self.provider.general_answer(question, history)
+        elif not selected_ids:
+            if mode == "materials" or source_request:
+                answer = "No study materials are attached to this conversation. You can attach an existing file from Stored documents without uploading it again."
+            else:
+                answer = self.provider.general_answer(question, history)
         else:
-            messages = self.db.recent_messages(chat_id) if hasattr(self.db, "recent_messages") else self.db.messages(chat_id)[-6:]
-            history = [{"role": row["role"], "text": row["content"][:1600]} for row in messages]
-            # Current question dominates. Include previous user question only for short/anaphoric follow-ups.
             query = question
-            previous_question = next((row["text"] for row in reversed(history) if row["role"] == "user"), "")
-            if previous_question and (len(question.split()) <= 5 or re.search(r"\b(it|that|this|they|those|them|its|above|more)\b", question, re.I)):
-                query = f"{question}\nPrevious question: {previous_question[:500]}"
+            previous = [row["text"] for row in history if row["role"] == "user"][-2:]
+            followup = bool(len(question.split()) <= 5 or re.search(r"\b(it|that|this|they|those|them|its|above|more|detail|example|continue)\b", question, re.I))
+            if previous and followup:
+                query = question + "\nRecent questions: " + " | ".join(q[:400] for q in previous)
             vector = self.provider.embed([query], query=True)[0]
-            results = self.db.retrieve(query, vector, list(all_ids) if document_ids is None else document_ids)
+            results = self.db.retrieve(query, vector, selected_ids)
             evidence = [
                 {"id": i, "document_id": r["document_id"], "name": r["name"], "kind": r["kind"],
                  "page": r["page"], "video_number": r["video_number"], "title": r["title"],
                  "start": r["start"], "end": r["end"], "text": r["text"]}
                 for i, r in enumerate(results, 1)
             ]
-            answer, sources = NO_EVIDENCE, []
             if evidence:
                 response = self.provider.answer(question, evidence, history)
                 ids = response.get("citations", [])
@@ -81,5 +93,8 @@ class RAG:
                     if proposed and inline and inline == set(ids):
                         answer = proposed
                         sources = [{**evidence[i-1]} for i in dict.fromkeys(ids)]
+            if not sources and mode == "auto" and not source_request:
+                general = self.provider.general_answer(question, history)
+                answer = "**General explanation — not verified against attached materials**\n\n" + general
         self.db.save_turn(chat_id, question, answer, sources)
         return {"answer": answer, "sources": sources}

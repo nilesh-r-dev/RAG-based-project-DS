@@ -1,3 +1,29 @@
+# v5: durable conversation and answer routing
+
+```mermaid
+flowchart LR
+    Upload[Upload PDF or video] --> D[Hash dedup]
+    D --> Extract[PDF text or video transcription]
+    Extract --> V[Deduplicated text vector batches]
+    V --> TX[Atomic document + chunk + chat-link transaction]
+    D -->|Already indexed| Link[Attach existing vectors to current chat]
+    Q[Question] --> Mode{Answer mode}
+    Mode -->|General| G[General AI tutor]
+    Mode -->|Auto or Materials only| R[Owner and chat scoped retrieval]
+    TX --> R
+    Link --> R
+    R -->|Verified evidence| C[Grounded response and citations]
+    R -->|Auto + unrelated question| G
+    R -->|Materials only, insufficient evidence| N[Explain source limitation]
+    G --> S[Saved chat turn]
+    C --> S
+    N --> S
+```
+
+New `tb_ingest_chat_document` uses the existing document ingest function and inserts a chat association in the same transaction. RLS remains enabled and the function runs as the caller. The frontend restores the last valid chat by user ID and fetches its authoritative attachments. No account-wide fallback retrieval is permitted.
+
+---
+
 # v4 workspace data flow
 
 ```mermaid

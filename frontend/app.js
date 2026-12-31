@@ -2,6 +2,7 @@
 const $ = id => document.getElementById(id);
 import { readConfig, makeAuth, authErrorMessage, readAuthLink, emailVerification } from "./auth.js";
 import { resolveTheme, themeChoice } from "./theme.js";
+import { profileIdentity, preferredChat, sidebarWidth } from "./workspace.js";
 const config = readConfig(import.meta.env);
 let incomingLink = readAuthLink(location.href);
 if (incomingLink) {
@@ -21,19 +22,19 @@ const el = (tag, className, text) => {
   return item;
 };
 async function api(path, options = {}, base = state.base, timeout = 180000) {
-  if (!base || base !== config.apiURL) throw new Error("The backend URL is not configured.");
+  if (!base || base !== config.apiURL) throw new Error("The study service is not configured.");
   const epoch = state.epoch;
   const headers = new Headers(options.headers);
   if (path !== "/api/health") {
-    if (!state.online || !state.session) throw new Error("Sign in and check the backend connection.");
+    if (!state.online || !state.session) throw new Error("Sign in to access your study workspace.");
     headers.set("Authorization", "Bearer " + state.session.access_token);
   }
   let response;
   try {
     response = await fetch(base + path, { ...options, headers, credentials: "omit", redirect: "error", signal: AbortSignal.timeout(timeout) });
   } catch (err) {
-    if (err.name === "TimeoutError" || err.name === "AbortError") throw new Error("The backend did not respond in time. Check its status before retrying.");
-    throw new Error("Cannot reach the study service. Retry after the backend starts.");
+    if (err.name === "TimeoutError" || err.name === "AbortError") throw new Error("Teach Buddy did not respond in time. Please retry.");
+    throw new Error("Cannot reach the study service right now. Please retry.");
   }
   let body;
   try { body = await response.json(); } catch (_) { throw new Error("The server did not return a valid Teach Buddy API response."); }
@@ -48,20 +49,9 @@ function error(message) {
   $("error").textContent = cleanMessage(message);
   $("error").hidden = !message;
 }
-function setStatus() {
-  const ready = state.online && state.ready;
-  $("connection-dot").classList.toggle("online", ready);
-  $("connection-text").textContent = !state.base ? "Backend not set" : !state.online ? "Backend offline" : state.ready ? "Backend online" : "AI service unavailable";
-  $("setup-hint").hidden = ready;
-  $("setup-hint").querySelector("strong").textContent = state.online ? "Study service unavailable." : "Study service unavailable.";
-  $("setup-hint").querySelector("p").textContent = state.online
-    ? "The AI service is not configured. Contact the administrator or retry later."
-    : "The study service must be deployed and online before you can upload or ask questions.";
-  $("settings-status").textContent = $("connection-text").textContent;
-}
 function setBusy(value) {
   state.busy = value;
-  const selectors = "#new-chat,#send,#drop-zone,#files,#attach,#chat-list button,.stored-row button,#connection-button,#open-settings,#retry-backend,#welcome-connect,#sign-out,#settings-signout";
+  const selectors = "#new-chat,#send,#drop-zone,#files,#attach,#chat-list button,.stored-row button,#open-settings,#answer-mode,#sign-out,#settings-signout";
   for (const control of document.querySelectorAll(selectors)) control.disabled = value;
   $("send").querySelector("span").textContent = value ? "Working…" : "Send";
   for(const control of document.querySelectorAll(".chat-tool,.remove-attachment,[data-view]"))control.disabled=value;
@@ -70,6 +60,7 @@ function setBusy(value) {
 function closeDrawers() {
   $("sidebar").classList.remove("open");
   $("overlay").hidden = true;
+  if(innerWidth<=670)$("menu").setAttribute("aria-expanded","false");
 }
 function showDrawer(id) {
   closeDrawers();
@@ -79,11 +70,29 @@ function showDrawer(id) {
 }
 function openSettings() {
   if (state.busy) return;
-  closeDrawers(); setStatus();
-  $("display-name").value = state.session?.user?.user_metadata?.full_name || $("profile-name").textContent;
+  closeDrawers(); 
+  $("display-name").value = profileIdentity(state.session?.user).name;
   $("account-email").textContent = state.session?.user?.email || "";
   $("profile-status").textContent = ""; $("account-status").textContent = "";
   if (!$("settings-dialog").open) $("settings-dialog").showModal();
+}
+function rememberedChat() {
+  try { return localStorage.getItem("teach-buddy-active-chat:"+state.session?.user?.id); }
+  catch (_) { return null; }
+}
+function rememberChat() {
+  if (!state.session?.user?.id) return;
+  try {
+    const key="teach-buddy-active-chat:"+state.session.user.id;
+    if(state.active)localStorage.setItem(key,state.active);else localStorage.removeItem(key);
+  } catch (_) {}
+}
+function updateProfile(user) {
+  const {name,email,initials}=profileIdentity(user);
+  $("profile-name").textContent=name; $("profile-name").title=name;
+  $("profile-email").textContent=email; $("profile-email").title=email;
+  $("profile-mark").textContent=initials; $("profile-mark").title=name;
+  $("profile-mark").setAttribute("aria-label",name);
 }
 function updateSelection() {
   const size = state.selected.size;
@@ -107,11 +116,13 @@ function renderDocuments() {
   if (state.view === "documents") renderPage();
 }
 async function refreshDocuments() {
-  const docs = await api("/api/documents");
-  if (!Array.isArray(docs)) throw new Error("Could not load stored documents.");
-  state.documents = docs;
-  state.attached = state.active ? await api("/api/chats/" + encodeURIComponent(state.active) + "/documents") : [];
-  state.selected = new Set(state.attached.map(d=>d.id)); renderDocuments();
+  const chatId=state.active, epoch=state.epoch;
+  const [docs, attached] = await Promise.all([api("/api/documents"),chatId?api("/api/chats/"+encodeURIComponent(chatId)+"/documents"):Promise.resolve([])]);
+  if (!Array.isArray(docs) || !Array.isArray(attached)) throw new Error("Could not load stored documents.");
+  if(epoch!==state.epoch)return;
+  state.documents=docs;
+  if(state.active===chatId){state.attached=attached;state.selected=new Set(attached.map(d=>d.id));}
+  renderDocuments();
 }
 function renderChats() {
   $("chat-list").replaceChildren();
@@ -138,7 +149,7 @@ async function deleteChat(chat) {
   if (state.busy || !confirm("Delete “"+chat.title+"” and its messages? Stored files will remain.")) return;
   setBusy(true); try {
     await api("/api/chats/"+chat.id,{method:"DELETE"});
-    if(state.active===chat.id){state.active=null;state.attached=[];state.selected.clear();clearChat();renderDocuments();}
+    if(state.active===chat.id){state.active=null;rememberChat();state.attached=[];state.selected.clear();clearChat();renderDocuments();}
     await refreshChats(); if(state.view!=="chat") await refreshPage();
   } catch(e){alert(cleanMessage(e.message));} finally{setBusy(false);}
 }
@@ -187,7 +198,7 @@ async function refreshPage(){if(state.view==="chat")return;try{if(state.view==="
 async function openPage(view){if(state.busy)return;showView(view);await refreshPage();}
 async function refreshChats() {
   const chats = await api("/api/chats");
-  if (!Array.isArray(chats)) throw new Error("The backend chat API returned an invalid result.");
+  if (!Array.isArray(chats)) throw new Error("Could not load conversations.");
   state.chats = chats; renderChats();
 }
 function formatTime(value) {
@@ -197,6 +208,31 @@ function formatTime(value) {
   const sec = String(s%60).padStart(2,"0");
   return s >= 3600 ? Math.floor(s/3600) + ":" + minutes + ":" + sec : minutes + ":" + sec;
 }
+function inlineText(parent,text) {
+  for(const part of String(text).split(/(\*\*[^*]+\*\*|`[^`]+`)/g)){
+    if(part.startsWith("**")&&part.endsWith("**")&&part.length>4)parent.append(el("strong","",part.slice(2,-2)));
+    else if(part.startsWith("`")&&part.endsWith("`")&&part.length>2)parent.append(el("code","",part.slice(1,-1)));
+    else parent.append(document.createTextNode(part));
+  }
+}
+function appendAnswer(body,text) {
+  const answer=el("div","bubble formatted-answer");
+  const lines=String(text).split(/\r?\n/);
+  let code=null, list=null, ordered=false;
+  for(const line of lines){
+    if(line.startsWith("```")){
+      if(code){answer.append(code);code=null;}else{code=el("pre","answer-code");code.append(el("code"));}list=null;continue;
+    }
+    if(code){code.firstChild.textContent+=line+"\n";continue;}
+    if(!line.trim()){list=null;continue;}
+    const head=line.match(/^#{1,6}\s+(.+)$/), bullet=line.match(/^\s*([-*]|\d+[.)])\s+(.+)$/);
+    if(head){list=null;const h=el("h3");inlineText(h,head[1]);answer.append(h);continue;}
+    if(bullet){const numeric=/^\d/.test(bullet[1]);if(!list||ordered!==numeric){ordered=numeric;list=el(numeric?"ol":"ul");answer.append(list);}const li=el("li");inlineText(li,bullet[2]);list.append(li);continue;}
+    list=null;const p=el("p");inlineText(p,line);answer.append(p);
+  }
+  if(code)answer.append(code);
+  body.append(answer);
+}
 function message(role, content, sources = [], pending = false) {
   $("welcome").hidden = true;
   const row = el("article","message " + (role==="user"?"user":"assistant") + (pending?" pending":""));
@@ -204,7 +240,8 @@ function message(role, content, sources = [], pending = false) {
   else {
     const mark = el("div","assistant-mark","TB"); mark.setAttribute("aria-hidden","true");
     const body = el("div","answer-body");
-    body.append(el("span","answer-author","Teach Buddy Chat"),el("div","bubble",content));
+    body.append(el("span","answer-author","Teach Buddy Chat"));
+    if(pending)body.append(el("div","bubble",content));else appendAnswer(body,content);
     if (Array.isArray(sources) && sources.length) {
       const sourceList = el("div","source-list"); sourceList.append(el("h3","", "Referenced study materials"));
       for (const source of sources) {
@@ -229,7 +266,7 @@ async function loadChat(id) {
   const path = "/api/chats/" + encodeURIComponent(id);
   const [messages, attachments] = await Promise.all([api(path + "/messages"), api(path + "/documents")]);
   if (!Array.isArray(messages) || !Array.isArray(attachments)) throw new Error("Could not load the conversation.");
-  state.active = id; state.attached=attachments; state.selected=new Set(attachments.map(d=>d.id));
+  state.active = id; rememberChat(); state.attached=attachments; state.selected=new Set(attachments.map(d=>d.id));
   $("upload-status").hidden=true; showView("chat"); renderDocuments(); clearChat();
   for (const m of messages) message(m.role, m.content, m.sources);
 }
@@ -243,12 +280,12 @@ async function switchChat(id) {
 }
 async function createChat() {
   const chat = await api("/api/chats",{method:"POST"});
-  state.active = chat.id; state.attached=[]; state.selected.clear(); $("upload-status").hidden=true; clearChat(); renderDocuments(); showView("chat"); await refreshChats();
+  state.active = chat.id; rememberChat(); state.attached=[]; state.selected.clear(); $("upload-status").hidden=true; clearChat(); renderDocuments(); showView("chat"); await refreshChats();
   return chat.id;
 }
 async function newChat() {
   if (state.busy) return;
-  if (!state.online) { openSettings(); return; }
+  if (!state.online) { await connectToBackend(); if(!state.online)return; }
   const epoch = state.epoch;
   setBusy(true); error("");
   try { await createChat(); closeDrawers(); $("question").value = ""; $("question").focus(); }
@@ -266,16 +303,17 @@ async function connectToBackend() {
   try {
     const health = await api("/api/health", {}, state.base, 90000);
     if (health.status !== "ok" || typeof (health.ai_ready ?? health.gemini_configured) !== "boolean" || health.auth_required !== true) {
-      throw new Error("The configured backend is not an authenticated Teach Buddy API.");
+      throw new Error("Could not connect to your study workspace.");
     }
-    state.online = true; state.ready = (health.ai_ready ?? health.gemini_configured); setStatus();
-    await refreshDocuments(); await refreshChats();
-    if (state.chats.length && !state.active) await loadChat(state.chats[0].id);
+    state.online = true; state.ready = (health.ai_ready ?? health.gemini_configured); 
+    await Promise.all([refreshDocuments(), refreshChats()]);
+    const target=preferredChat(state.chats,rememberedChat());
+    if(target && !state.active)await loadChat(target);
     if ($("settings-dialog").open) $("settings-dialog").close();
-    if (!state.ready) error("The backend is online, but the AI service is not configured.");
+    if (!state.ready) error("Teach Buddy answers are temporarily unavailable. Please retry.");
   } catch(e) {
     if (epoch !== state.epoch) return;
-    state.online = false; state.ready = false; setStatus(); error(e.message);
+    state.online = false; state.ready = false;  error(e.message);
   } finally {
     if (epoch === state.epoch) { setBusy(false); updateSelection(); }
   }
@@ -344,23 +382,21 @@ function applySession(session, recovery = false) {
   if (recovery) {
     if (authMode === "recovery" && state.session?.user?.id === session?.user?.id) { state.session = session; return; }
     state.session = session; state.epoch++; state.online = false; state.ready = false;
-    resetWorkspace(); setBusy(false); setStatus(); displayAuthMode("recovery");
+    resetWorkspace(); setBusy(false);  displayAuthMode("recovery");
     document.body.classList.add("auth-gated"); $("auth-screen").hidden = false; return;
   }
   const prior = state.session?.user?.id;
   state.session = session;
-  if (session && prior === session.user.id && authMode !== "recovery" && !document.body.classList.contains("auth-gated")) return;
+  if (session && prior === session.user.id && authMode !== "recovery" && !document.body.classList.contains("auth-gated")) { updateProfile(session.user); return; }
   state.epoch++; state.online = false; state.ready = false;
-  resetWorkspace(); $("question").value = ""; $("files").value = ""; error(""); setBusy(false); setStatus(); closeDrawers();
+  resetWorkspace(); $("question").value = ""; $("files").value = ""; error(""); setBusy(false);  closeDrawers();
   if ($("settings-dialog").open) $("settings-dialog").close();
   document.body.classList.toggle("auth-gated", !session);
   $("auth-screen").hidden = Boolean(session);
   if (!session) { displayAuthMode("login"); return; }
   lastActivity=Date.now();activeSince=Date.now();
   authMode = "login"; $("auth-password").value = "";
-  const name = session.user.user_metadata?.full_name || session.user.email?.split("@")[0] || "My workspace";
-  $("profile-name").textContent = name; $("profile-email").textContent = session.user.email || "";
-  $("profile-mark").textContent = name.slice(0,2).toUpperCase();
+  updateProfile(session.user);
   connectToBackend();
 }
 $("auth-form").addEventListener("submit", async e=>{
@@ -479,15 +515,15 @@ else {
     },0);
   });
 }
-function startUpload() {
+async function startUpload() {
   if (state.busy) return;
-  if (!state.online) { openSettings(); return; }
-  if (!state.ready) { error("The AI service is not configured."); return; }
+  if (!state.online) { await connectToBackend(); if(state.online) error("Workspace ready. Press Attach again to choose files."); return; }
+  if (!state.ready) { error("Teach Buddy is temporarily unavailable. Please retry."); return; }
   $("files").click();
 }
 async function uploadFiles(files) {
   if (state.busy || !files.length) return;
-  if (!state.online) { openSettings(); return; }
+  if (!state.online) { await connectToBackend(); if(!state.online)return; }
   if (!state.ready) { error("The AI service must be available before uploading."); return; }
   const status = $("upload-status"); status.hidden = false;
   if (files.length > 10) { status.textContent = "Choose up to 10 files at a time."; return; }
@@ -497,18 +533,22 @@ async function uploadFiles(files) {
   }
   const epoch = state.epoch;
   setBusy(true); error("");
-  status.textContent = "Indexing " + files.length + " file(s). This may take a few minutes.";
+  const started=Date.now();
+  const video=files.some(f=>/\.(mp4|mov|webm|mpeg|mpg|avi)$/i.test(f.name));
+  const progress=()=>{status.hidden=false;status.textContent=(video?"Analyzing video and creating searchable text vectors…":"Indexing study materials…")+" ("+Math.floor((Date.now()-started)/1000)+"s elapsed)";};
+  progress(); const clock=setInterval(progress,1000);
   try {
     if (!state.active) await createChat();
-    status.hidden=false; status.textContent="Processing and indexing your materials… Videos may take several minutes.";
+    progress();
     const form = new FormData();
     for (const file of files) form.append("files",file);
     const result = await api("/api/documents?chat_id="+encodeURIComponent(state.active),{method:"POST",body:form},state.base,600000);
-    if (!Array.isArray(result.results)) throw new Error("The backend returned an invalid upload result.");
+    if (!Array.isArray(result.results)) throw new Error("Could not confirm the upload. Check Stored documents before retrying.");
+    clearInterval(clock);
     status.textContent = result.results.map(r=>r.filename + ": " + (r.status==="error" ? cleanMessage(r.error) : r.status==="duplicate" ? "Already indexed" : "Indexed" + (r.document?.skipped_pages?.length ? " (some pages need OCR)" : ""))).join("\n");
     await refreshDocuments();
-  } catch(e) { if (epoch === state.epoch) { status.textContent = cleanMessage(e.message); try { await refreshDocuments(); } catch(_) {} } }
-  finally { if (epoch === state.epoch) { $("files").value = ""; setBusy(false); updateSelection(); } }
+  } catch(e) { clearInterval(clock); if (epoch === state.epoch) { status.textContent = cleanMessage(e.message); try { await refreshDocuments(); } catch(_) {} } }
+  finally { clearInterval(clock); if (epoch === state.epoch) { $("files").value = ""; setBusy(false); updateSelection(); } }
 }
 async function removeDocument(doc) {
   if (state.busy || !confirm("Remove " + doc.name + " from your searchable library? Previous chat citations will stay in chat history.")) return;
@@ -523,20 +563,20 @@ async function ask(event) {
   if (state.busy) return;
   const question = $("question").value.trim();
   if (!question) return;
-  if (!state.online) { openSettings(); return; }
+  if (!state.online) { await connectToBackend(); if(!state.online)return; }
   if (!state.ready) { error("The AI service must be available before asking questions."); return; }
-  if (!state.selected.size) { error("Attach a PDF or video to this chat before asking a question."); return; }
   const epoch = state.epoch;
   setBusy(true); error("");
+  const mode=$("answer-mode").value;
   let userRow, pending, saved = false;
   try {
     if (!state.active) await createChat();
     $("question").value = "";
     userRow = message("user", question);
-    pending = message("assistant","Searching the selected materials and preparing a grounded answer…",[],true);
+    pending = message("assistant", mode==="general"||!state.attached.length?"Preparing your explanation…":"Reviewing your study materials…",[],true);
     const result = await api("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({chat_id:state.active,question,document_ids:[...state.selected]})});
-    if (typeof result.answer !== "string" || !Array.isArray(result.sources)) throw new Error("The backend returned an invalid answer.");
+      body:JSON.stringify({chat_id:state.active,question,mode})});
+    if (typeof result.answer !== "string" || !Array.isArray(result.sources)) throw new Error("Teach Buddy returned an invalid answer. Please retry.");
     saved = true; pending.remove(); message("assistant",result.answer,result.sources); await refreshChats();
   } catch(e) {
     if (epoch !== state.epoch) return;
@@ -545,13 +585,31 @@ async function ask(event) {
   } finally { if (epoch === state.epoch) { setBusy(false); updateSelection(); $("question").focus(); } }
 }
 $("new-chat").addEventListener("click",newChat);
-$("connection-button").addEventListener("click",openSettings);
 $("open-settings").addEventListener("click",openSettings);
-$("welcome-connect").addEventListener("click",connectToBackend);
 $("close-settings").addEventListener("click",()=>{if(!state.busy)$("settings-dialog").close()});
 $("settings-dialog").addEventListener("cancel",e=>{if(state.busy)e.preventDefault()});
-$("retry-backend").addEventListener("click",connectToBackend);
-$("menu").addEventListener("click",()=>showDrawer("sidebar"));
+$("settings-done").onclick=()=>$("settings-dialog").close();
+
+let railWidth=278, railCollapsed=false;
+try {railWidth=Number(localStorage.getItem("teach-buddy-sidebar-width"))||278;railCollapsed=localStorage.getItem("teach-buddy-sidebar-collapsed")==="true";}catch(_){}
+function updateSidebar(save=false){
+  railWidth=sidebarWidth(railWidth,Math.max(innerWidth,700));
+  document.documentElement.style.setProperty("--sidebar-width",railWidth+"px");
+  document.body.classList.toggle("rail-collapsed",railCollapsed);
+  $("menu").setAttribute("aria-expanded",String(innerWidth<=670?$("sidebar").classList.contains("open"):!railCollapsed));
+  $("sidebar-resize").setAttribute("aria-valuenow",String(railWidth));
+  if(save)try{localStorage.setItem("teach-buddy-sidebar-width",String(railWidth));localStorage.setItem("teach-buddy-sidebar-collapsed",String(railCollapsed));}catch(_){}
+}
+$("menu").onclick=()=>{if(innerWidth<=670){if($("sidebar").classList.contains("open"))closeDrawers();else showDrawer("sidebar");updateSidebar();return;}railCollapsed=!railCollapsed;updateSidebar(true);};
+const resizer=$("sidebar-resize");
+let drag=null;
+resizer.addEventListener("pointerdown",e=>{if(innerWidth<=670||railCollapsed||e.button!==0)return;e.preventDefault();drag={x:e.clientX,width:railWidth};resizer.setPointerCapture(e.pointerId);document.body.classList.add("rail-resizing");});
+resizer.addEventListener("pointermove",e=>{if(drag){railWidth=drag.width+e.clientX-drag.x;updateSidebar();}});
+for(const ev of ["pointerup","pointercancel","lostpointercapture"])resizer.addEventListener(ev,()=>{if(drag){drag=null;document.body.classList.remove("rail-resizing");updateSidebar(true);}});
+resizer.addEventListener("keydown",e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();railWidth+=e.key==="ArrowLeft"?-20:20;updateSidebar(true);}else if(e.key==="Home"||e.key==="End"){e.preventDefault();railWidth=e.key==="Home"?220:440;updateSidebar(true);}});
+resizer.ondblclick=()=>{railWidth=278;updateSidebar(true);};
+window.addEventListener("resize",()=>updateSidebar());
+updateSidebar();
 for(const b of document.querySelectorAll("[data-view]")) b.onclick=()=>openPage(b.dataset.view);
 $("page-refresh").onclick=refreshPage;
 $("overlay").addEventListener("click",closeDrawers);
@@ -563,7 +621,7 @@ for (const e of ["dragleave","drop"]) $("drop-zone").addEventListener(e,event=>{
 $("drop-zone").addEventListener("drop",e=>uploadFiles(Array.from(e.dataTransfer.files)));
 $("profile-form").onsubmit=async e=>{
   e.preventDefault();const name=$("display-name").value.trim();if(!name||!auth)return;const epoch=state.epoch;
-  try{const {data,error:failure}=await auth.auth.updateUser({data:{full_name:name}});if(failure)throw failure;if(epoch!==state.epoch)return;state.session.user=data.user;$("profile-name").textContent=name;$("profile-mark").textContent=name.slice(0,2).toUpperCase();$("profile-status").textContent="Profile saved.";}catch(e){$("profile-status").textContent=authErrorMessage(e);}
+  try{const {data,error:failure}=await auth.auth.updateUser({data:{full_name:name}});if(failure)throw failure;if(epoch!==state.epoch)return;state.session.user=data.user;updateProfile(data.user);$("profile-status").textContent="Profile saved.";}catch(e){$("profile-status").textContent=authErrorMessage(e);}
 };
 $("account-reset").onclick=async()=>{
   if(!auth||!state.session?.user?.email)return;
@@ -580,4 +638,4 @@ setInterval(async()=>{
 $("question-form").addEventListener("submit",ask);
 $("question").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("question-form").requestSubmit()}});
 for (const button of document.querySelectorAll("[data-prompt]")) button.addEventListener("click",()=>{$("question").value=button.dataset.prompt;$("question").focus()});
-renderDocuments();renderChats();setStatus();
+renderDocuments();renderChats();

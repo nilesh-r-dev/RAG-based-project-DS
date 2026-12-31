@@ -46,6 +46,7 @@ class FakeGemini:
         self.calls = 0
         self.invalid = False
         self.last_evidence = []
+        self.general_calls = 0
 
     def embed(self, texts, *, query=False):
         self.calls += 1
@@ -53,6 +54,11 @@ class FakeGemini:
             self.last_query = texts[0]
         return [np.array([int("photosynthesis" in t.lower()), int("sorting" in t.lower() or "merge sort" in t.lower()),
                           int("gravity" in t.lower()), 0.01], dtype=np.float32) for t in texts]
+
+    def general_answer(self, question, history):
+        self.general_calls += 1
+        self.last_history = history
+        return "Detailed general explanation of " + question
 
     def answer(self, question, evidence, history):
         self.last_evidence = evidence
@@ -125,7 +131,7 @@ class TeachBuddyTests(unittest.TestCase):
         result = self.rag.ask(chat["id"], "How does merge sort work?", None)
         self.assertEqual(result["sources"][0]["start"], 5.0)
         self.fake.invalid = True
-        result = self.rag.ask(chat["id"], "Explain sorting", None)
+        result = self.rag.ask(chat["id"], "Explain sorting", None, "materials")
         self.assertEqual(result, {"answer": NO_EVIDENCE, "sources": []})
         result = self.rag.ask(chat["id"], "What is the capital of Peru?", None)
         self.assertEqual(result["sources"], [])
@@ -202,8 +208,88 @@ class TeachBuddyTests(unittest.TestCase):
             self.assertIn("fileData",json.loads(request.content)["contents"][0]["parts"][0])
             return httpx.Response(200,json={"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":json.dumps({"segments":[{"start":0,"end":12,"text":"Sorting."}]})}]}}]})
         provider=Gemini(self.settings,transport=httpx.MockTransport(handler))
-        self.assertEqual(provider.transcribe_video(b"mock","video/mp4","lecture.mp4")[0]["end"],12)
+        self.assertEqual(provider.transcribe_video(b"mock","video/mpeg","lecture.mpeg")[0]["end"],12)
         self.assertEqual(calls,["POST","POST","POST","DELETE"])
+
+    def test_general_and_material_modes_with_persisted_chat(self):
+        chat = self.db.new_chat()
+        original_calls = self.fake.calls
+        result = self.rag.ask(chat["id"], "What is Python?", mode="auto")
+        self.assertIn("Detailed general explanation", result["answer"])
+        self.assertEqual(result["sources"], [])
+        self.assertEqual(self.fake.calls, original_calls)
+        self.assertEqual(self.rag.ask(chat["id"],"Explain my PDF",mode="auto")["sources"],[])
+        self.assertIn("No study materials",self.db.messages(chat["id"])[-1]["content"])
+        doc = self.rag.ingest("biology.pdf",pdf(["Photosynthesis uses sunlight."]),chat["id"])["document"]
+        reopened=Database(self.settings)
+        reopened.initialize()
+        self.assertEqual([d["id"] for d in reopened.chat_documents(chat["id"])],[doc["id"]])
+        rag=RAG(self.settings,reopened,self.fake)
+        sourced=rag.ask(chat["id"],"Explain photosynthesis in detail",mode="auto")
+        self.assertEqual(sourced["sources"][0]["document_id"],doc["id"])
+        fresh=reopened.new_chat()
+        self.assertEqual(reopened.chat_documents(fresh["id"]),[])
+        count=self.fake.calls
+        result=rag.ask(chat["id"],"What is sorting?",mode="general")
+        self.assertEqual(result["sources"],[])
+        self.assertEqual(self.fake.calls,count)
+        self.assertTrue(self.fake.last_history)
+        self.fake.invalid=True
+        result=rag.ask(chat["id"],"Explain photosynthesis",mode="auto")
+        self.assertIn("not verified against attached materials",result["answer"])
+        self.assertEqual(result["sources"],[])
+        strict=rag.ask(chat["id"],"Explain photosynthesis",mode="materials")
+        self.assertEqual(strict["answer"],NO_EVIDENCE)
+        reopened.detach_document(chat["id"],doc["id"])
+        self.assertEqual(reopened.chat_documents(chat["id"]),[])
+
+    def test_upload_is_atomic_if_chat_missing(self):
+        import sqlite3
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.rag.ingest("biology.pdf",pdf(["Photosynthesis uses sunlight."]),"missing-chat")
+        self.assertEqual(self.db.documents(),[])
+
+    def test_inline_video_fast_path(self):
+        calls=[]
+        def handler(request):
+            calls.append(request.url.path)
+            body=json.loads(request.content)
+            self.assertEqual(body["contents"][0]["parts"][0]["inlineData"]["mimeType"],"video/mp4")
+            return httpx.Response(200,json={"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":json.dumps({"segments":[{"start":1,"end":2,"text":"Sorting."}]})}]}}]})
+        provider=Gemini(self.settings,transport=httpx.MockTransport(handler))
+        self.assertEqual(provider.transcribe_video(b"mock","video/mp4","video.mp4")[0]["text"],"Sorting.")
+        self.assertEqual(len(calls),1)
+
+    def test_inline_video_quota_does_not_retry_upload(self):
+        calls=[]
+        def handler(request):
+            calls.append(request.url.path)
+            return httpx.Response(429,json={"error":{"message":"quota"}})
+        provider=Gemini(self.settings,transport=httpx.MockTransport(handler))
+        with self.assertRaises(ProviderError):
+            provider.transcribe_video(b"mock","video/mp4","video.mp4")
+        self.assertEqual(len(calls),1)
+
+    def test_deduplicated_text_vectors_keep_order(self):
+        calls=[]
+        def handler(request):
+            body=json.loads(request.content)
+            calls.append(len(body["requests"]))
+            return httpx.Response(200,json={"embeddings":[{"values":[1,2,3,4]} for r in body["requests"]]})
+        provider=Gemini(self.settings,transport=httpx.MockTransport(handler))
+        result=provider.embed(["one","two","one"])
+        self.assertEqual(calls,[2])
+        self.assertEqual(len(result),3)
+        self.assertTrue(np.array_equal(result[0],result[2]))
+
+    def test_general_provider_protocol(self):
+        def handler(request):
+            body=json.loads(request.content)
+            self.assertIn("Teach Buddy Chat",body["systemInstruction"]["parts"][0]["text"])
+            self.assertNotIn("evidence",json.loads(body["contents"][0]["parts"][0]["text"]))
+            return httpx.Response(200,json={"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"## Explanation\nPython is a programming language."}]}}]})
+        provider=Gemini(self.settings,transport=httpx.MockTransport(handler))
+        self.assertIn("Python",provider.general_answer("What is Python?",[]))
 
     def test_gemini_http_protocol(self):
         calls = []

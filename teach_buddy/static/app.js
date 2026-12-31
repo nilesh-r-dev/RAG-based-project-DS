@@ -154,7 +154,6 @@ async function sendQuestion(event) {
   if (busy) return;
   const question = $("question").value.trim();
   if (!question) return;
-  if (!selected.size) { error("Upload and select study materials before asking a question."); return; }
   if (!activeChat) { await newChat(); if (!activeChat) return; }
   lock(true); error(""); $("question").value = "";
   const userMessage = message("user", question);
@@ -162,7 +161,7 @@ async function sendQuestion(event) {
   let saved = false;
   try {
     const result = await api("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({chat_id:activeChat,question,document_ids:[...selected]})});
+      body:JSON.stringify({chat_id:activeChat,question,document_ids:[...selected],mode:"auto"})});
     saved = true; pending.remove(); message("assistant",result.answer,result.sources); await refreshChats();
   } catch(e) {
     if (!saved) { pending.remove(); userMessage.remove(); $("question").value = question; $("welcome").hidden = $("messages").children.length > 0; }

@@ -139,7 +139,7 @@ class Database:
         with self.connect() as con:
             return [self._document(con, row) for row in con.execute("SELECT * FROM documents ORDER BY created_at DESC,id")]
 
-    def add_document(self, name, kind, digest, file_size, pages, skipped, chunks, vectors):
+    def add_document(self, name, kind, digest, file_size, pages, skipped, chunks, vectors, chat_id=None):
         if len(chunks) != len(vectors) or not chunks:
             raise InputError("The document has no valid embeddings.")
         document_id = str(uuid.uuid4())
@@ -148,6 +148,8 @@ class Database:
             con.execute("BEGIN IMMEDIATE")
             old = con.execute("SELECT * FROM documents WHERE sha256=?", (digest,)).fetchone()
             if old:
+                if chat_id:
+                    con.execute("INSERT OR IGNORE INTO chat_documents(chat_id,document_id) VALUES (?,?)", (chat_id, old["id"]))
                 return self._document(con, old), True
             con.execute("""INSERT INTO documents(id,name,kind,sha256,bytes,pages,skipped_pages)
                 VALUES (?,?,?,?,?,?,?)""", (document_id, name, kind, digest, file_size, pages, json.dumps(skipped)))
@@ -161,6 +163,8 @@ class Database:
                 con.execute("""INSERT INTO chunks(document_id,position,text,page,video_number,title,start,end,embedding)
                     VALUES (?,?,?,?,?,?,?,?,?)""", (document_id, i, chunk.text, chunk.page, chunk.video_number,
                         chunk.title, chunk.start, chunk.end, (vector/norm).astype("<f4").tobytes()))
+            if chat_id:
+                con.execute("INSERT OR IGNORE INTO chat_documents(chat_id,document_id) VALUES (?,?)", (chat_id, document_id))
             row = con.execute("SELECT * FROM documents WHERE id=?", (document_id,)).fetchone()
             return self._document(con, row), False
 

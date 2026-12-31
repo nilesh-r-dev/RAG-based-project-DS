@@ -44,24 +44,25 @@
       <div class="logo" aria-hidden="true"><i></i><i></i><span>✦</span></div>
       <div><div class="brand-name">Teach Buddy <span>Chat</span></div><div class="brand-sub">Chat workspace</div></div>
     </a>
-    <button class="new-chat" id="new-chat"><span class="plus">+</span> New chat</button>
+    <button class="new-chat" id="new-chat" title="New chat" aria-label="New chat"><span class="plus" aria-hidden="true">+</span><span class="nav-label">New chat</span></button>
     <nav class="workspace-nav" aria-label="Workspace">
-      <button id="open-dashboard" class="side-action" data-view="dashboard"><span class="mini-icon">⌂</span> Dashboard</button>
-      <button id="open-library" class="side-action" data-view="documents"><span class="mini-icon">▤</span> Stored documents <span class="side-count" id="side-count">0</span></button>
-      <button id="open-analytics" class="side-action" data-view="analytics"><span class="mini-icon">▥</span> Analytics</button>
-      <button id="open-hours" class="side-action" data-view="hours"><span class="mini-icon">◷</span> Hours spent</button>
+      <button id="open-dashboard" class="side-action" data-view="dashboard" title="Dashboard" aria-label="Dashboard"><span class="mini-icon" aria-hidden="true">⌂</span><span class="nav-label">Dashboard</span></button>
+      <button id="open-library" class="side-action" data-view="documents" title="Stored documents" aria-label="Stored documents"><span class="mini-icon" aria-hidden="true">▤</span><span class="nav-label">Stored documents</span> <span class="side-count" id="side-count">0</span></button>
+      <button id="open-analytics" class="side-action" data-view="analytics" title="Analytics" aria-label="Analytics"><span class="mini-icon" aria-hidden="true">▥</span><span class="nav-label">Analytics</span></button>
+      <button id="open-hours" class="side-action" data-view="hours" title="Hours spent" aria-label="Hours spent"><span class="mini-icon" aria-hidden="true">◷</span><span class="nav-label">Hours spent</span></button>
     </nav>
     <div class="nav-heading"><span>Recent chats</span><span id="chat-count" class="muted-count">0</span></div>
     <nav id="chat-list" class="chat-list" aria-label="Recent conversations"><p class="sidebar-empty">Your conversations will appear here.</p></nav>
     <div class="sidebar-bottom">
-      <button class="side-action" id="open-settings"><span class="mini-icon" aria-hidden="true">⚙</span> Settings</button>
+      <button class="side-action" id="open-settings" title="Settings" aria-label="Settings"><span class="mini-icon" aria-hidden="true">⚙</span><span class="nav-label">Settings</span></button>
       <div class="profile"><div class="profile-mark" id="profile-mark">TB</div><div class="profile-info"><strong id="profile-name">My workspace</strong><span id="profile-email"></span></div><button type="button" class="logout" id="sign-out" title="Sign out" aria-label="Sign out">↪</button></div>
     </div>
+    <div class="sidebar-resize" id="sidebar-resize" role="separator" aria-label="Resize chat sidebar" aria-orientation="vertical" aria-valuemin="220" aria-valuemax="440" aria-valuenow="278" tabindex="0" title="Drag to resize sidebar"></div>
   </aside>
   <main class="main">
     <header class="topbar">
       <div class="header-left">
-        <button class="icon-button mobile-menu" id="menu" aria-label="Open chats">☰</button>
+        <button class="icon-button sidebar-toggle" id="menu" aria-label="Toggle sidebar" title="Collapse or expand sidebar" aria-expanded="true"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
         <div class="current-chat">
           <span class="header-caption">Study chat</span>
           <h1 id="chat-title">New conversation</h1>
@@ -69,7 +70,6 @@
       </div>
       <div class="header-actions">
         <label class="theme-label top-theme"><span class="sr-only">Theme</span><select id="theme-select" aria-label="Appearance theme"><option value="system">System</option><option value="light">Light</option><option value="forest">Forest</option><option value="ocean">Ocean</option><option value="lavender">Lavender</option><option value="midnight">Midnight</option></select></label>
-        <button class="connection" id="connection-button"><span id="connection-dot" class="dot"></span><span id="connection-text">Checking backend</span></button>
         
       </div>
     </header>
@@ -80,17 +80,17 @@
     <div class="chat-scroll" id="chat-scroll">
       <section id="welcome" class="welcome">
         <div class="hero-icon" aria-hidden="true"><div class="book-left"></div><div class="book-right"></div><span>✦</span></div>
-        <h2>Make your study<br>materials talk.</h2>
-        <p>Ask Teach Buddy about your notes, textbooks, and videos. Get clear answers backed by the original pages and timestamps.</p>
+        <h2>What would you like<br>to learn today?</h2>
+        <p>Ask a general question, or attach your study materials for answers with page and video timestamps.</p>
         <button class="chat-upload" id="drop-zone" type="button"><span class="upload-glyph">↑</span><span><strong>Attach study materials</strong><small>PDF, video, or lecture JSON · 20 MB/file · 40 MB total</small></span><span class="upload-plus">+</span></button>
         <div class="quick-prompt-heading">Try a question</div>
         <div class="quick-prompts">
-          <button type="button" class="prompt-card" data-prompt="Explain the main concepts in my study materials in simple language."><span class="prompt-icon green">Aa</span><strong>Explain a concept</strong><span>Break down a difficult topic.</span></button>
-          <button type="button" class="prompt-card" data-prompt="Create revision notes for the selected study materials."><span class="prompt-icon blue">▤</span><strong>Make revision notes</strong><span>Prepare for your next exam.</span></button>
-          <button type="button" class="prompt-card" data-prompt="Compare the key ideas in the selected documents."><span class="prompt-icon amber">⇄</span><strong>Compare materials</strong><span>Connect ideas across sources.</span></button>
-          <button type="button" class="prompt-card" data-prompt="Create a short practice quiz from the selected study materials."><span class="prompt-icon violet">?</span><strong>Test my knowledge</strong><span>Practice with your own notes.</span></button>
+          <button type="button" class="prompt-card" data-prompt="Explain a topic in simple language with a practical example."><span class="prompt-icon green">Aa</span><strong>Explain a concept</strong><span>Break down a difficult topic.</span></button>
+          <button type="button" class="prompt-card" data-prompt="Help me prepare revision notes for a topic."><span class="prompt-icon blue">▤</span><strong>Make revision notes</strong><span>Prepare for your next exam.</span></button>
+          <button type="button" class="prompt-card" data-prompt="Compare two concepts and explain their differences."><span class="prompt-icon amber">⇄</span><strong>Compare concepts</strong><span>Understand the differences.</span></button>
+          <button type="button" class="prompt-card" data-prompt="Create a practice quiz for my next exam."><span class="prompt-icon violet">?</span><strong>Test my knowledge</strong><span>Practice a topic.</span></button>
         </div>
-        <div class="setup-hint" id="setup-hint"><div class="hint-icon" aria-hidden="true">!</div><div><strong>Your workspace is ready.</strong><p>The study service is currently unavailable.</p></div><button type="button" id="welcome-connect" class="text-link">Retry</button></div>
+        
       </section>
       <div id="messages" class="messages" aria-live="polite"></div>
     </div>
@@ -100,9 +100,9 @@
       <input id="files" type="file" accept=".pdf,.json,.mp4,.mov,.webm,.mpeg,.mpg,.avi" multiple hidden>
       <div id="error" class="error" role="alert" hidden></div>
       <form id="question-form" class="composer">
-        <div class="composer-top"><textarea rows="2" id="question" maxlength="4000" placeholder="Ask anything about your study materials…" aria-label="Your question" required></textarea></div>
+        <div class="composer-top"><textarea rows="2" id="question" maxlength="4000" placeholder="Ask Teach Buddy anything…" aria-label="Your question" required></textarea></div>
         <div class="composer-bottom">
-          <div class="composer-actions"><button type="button" id="attach" class="upload-mini" title="Attach PDFs or short videos (20 MB each)" aria-label="Attach PDFs or videos">＋</button><span class="source-label"><span class="small-doc" aria-hidden="true">▤</span><span id="selected-label">No materials attached</span></span></div>
+          <div class="composer-actions"><button type="button" id="attach" class="upload-mini" title="Attach PDFs or short videos (20 MB each)" aria-label="Attach PDFs or videos">＋</button><span class="source-label"><span class="small-doc" aria-hidden="true">▤</span><span id="selected-label">No materials attached</span></span><label class="answer-mode-wrap"><span class="sr-only">Answer mode</span><select id="answer-mode" aria-label="Answer mode" title="Auto uses attached materials when relevant. General answers without searching files."><option value="auto">Auto</option><option value="materials">Materials only</option><option value="general">General</option></select></label></div>
           <button type="submit" class="send" id="send"><span>Send</span><span class="send-icon" aria-hidden="true">↑</span></button>
         </div>
       </form>
@@ -127,8 +127,7 @@
       <button type="button" data-theme-choice="midnight"><i class="swatch midnight"></i>Midnight</button>
       <button type="button" data-theme-choice="system"><i class="swatch system"></i>System</button>
     </div>
-    <div class="connection-note"><strong>Service connection</strong><p id="settings-status">Checking backend…</p></div>
-    <div class="dialog-actions"><button type="button" class="secondary" id="settings-signout">Sign out</button><button type="button" class="primary" id="retry-backend">Retry connection</button></div>
+    <div class="dialog-actions"><button type="button" class="secondary" id="settings-signout">Sign out</button><button type="button" class="primary" id="settings-done">Done</button></div>
   </dialog>
 </body>
 </html>

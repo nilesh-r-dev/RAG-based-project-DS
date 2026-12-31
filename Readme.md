@@ -1,3 +1,14 @@
+# Teach Buddy Chat v5
+
+- Conversations retain indexed material links across reloads; the last valid chat is remembered per account. New chats remain isolated. Legacy production citation links were repaired once without reprocessing documents.
+- Apply `database/workspace_v5.sql` after the v4 schema. New document/chunk ingestion and the conversation attachment are now committed together using an owner-scoped invoker RPC. Identical-file reuploads attach existing vectors.
+- **Auto** uses attached materials when relevant, otherwise returns general tutoring, clearly identified when not supported by attached sources. **Materials only** stays grounded and does not invent answers. **General** answers without embedding or searching documents. Follow-up questions use recent conversation context.
+- Small MP4, WebM and MOV videos (up to 12 MiB raw bytes) use a single inline multimodal request, avoiding the remote-file upload handshake and polling. Larger or rejected inline inputs use the Files API; quota failures are not retried as file uploads. Text vector batching deduplicates identical chunks and reuses a connection. Existing 20 MB/file limits remain. Actual latency varies by file duration, service quota and network.
+- Resize the left navigation rail by dragging its right edge, or collapse it with the header toggle. Sidebar width/collapse preference persists locally; profile initials derive from the current name. Routine backend status indicators are removed; actual errors still display when an action fails.
+- Hosted frontend safely renders common markdown headings, lists, bold text, and code blocks without accepting generated HTML.
+
+---
+
 # Teach Buddy Chat v4 — workspace upgrade
 
 - The deployed frontend uses a single navigation sidebar with Dashboard, Stored documents, Analytics, Hours spent, chat history, and Settings.
