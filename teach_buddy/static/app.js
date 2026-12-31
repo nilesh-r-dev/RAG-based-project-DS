@@ -67,7 +67,7 @@ function updateCount() {
 }
 async function refreshDocuments() {
   const old = new Set(documents.map(d => d.id));
-  documents = await api("/api/documents");
+  documents = activeChat ? await api("/api/chats/"+encodeURIComponent(activeChat)+"/documents") : [];
   selected = new Set(documents.filter(d => selected.has(d.id) || !old.has(d.id)).map(d => d.id));
   renderDocuments();
 }
@@ -108,7 +108,7 @@ async function switchChat(id) {
   lock(true); error("");
   try {
     const messages = await api("/api/chats/" + encodeURIComponent(id) + "/messages");
-    activeChat = id; renderChats();
+    activeChat = id; selected.clear(); await refreshDocuments(); renderChats();
     $("messages").replaceChildren(); $("welcome").hidden = messages.length > 0;
     for (const m of messages) message(m.role, m.content, m.sources);
     if (!messages.length) $("chat-scroll").scrollTop = 0;
@@ -122,7 +122,7 @@ async function newChat() {
   try {
     const chat = await api("/api/chats", {method:"POST"});
     activeChat = chat.id; $("messages").replaceChildren(); $("welcome").hidden = false;
-    await refreshChats();
+    selected.clear(); await refreshDocuments(); await refreshChats();
     $("sidebar").classList.remove("open");
     $("toggle-sidebar").setAttribute("aria-expanded", "false");
   } catch(e) { error(e.message); } finally { lock(false); }
@@ -131,11 +131,12 @@ async function uploadFiles(files) {
   if (busy || !files.length) return;
   if (files.length > 10) { $("upload-status").textContent = "Choose at most 10 files per upload."; return; }
   lock(true); error("");
-  $("upload-status").textContent = "Reading and indexing " + files.length + " file(s) with Gemini. This may take a moment…";
+  $("upload-status").textContent = "Reading and indexing " + files.length + " file(s) with Teach Buddy. This may take a moment…";
   try {
     const form = new FormData();
     for (const file of files) form.append("files", file);
-    const data = await api("/api/documents", {method:"POST",body:form});
+    if (!activeChat) { activeChat = (await api("/api/chats",{method:"POST"})).id; await refreshChats(); }
+    const data = await api("/api/documents?chat_id="+encodeURIComponent(activeChat), {method:"POST",body:form});
     $("upload-status").textContent = data.results.map(r => r.filename + ": " +
       (r.status === "error" ? r.error : r.status === "duplicate" ? "Already indexed" : "Indexed" + (r.document.skipped_pages.length ? " (some pages require OCR)" : ""))).join("\n");
     await refreshDocuments();
@@ -185,11 +186,11 @@ drop.addEventListener("drop", e => uploadFiles(Array.from(e.dataTransfer.files))
   lock(true);
   try {
     const health = await api("/api/health");
-    $("health-label").textContent = health.gemini_configured ? "Gemini key configured · SQLite" : "Gemini key not configured";
+    $("health-label").textContent = health.gemini_configured ? "Study service ready" : "Study service unavailable";
     $("health-dot").classList.toggle("ready", health.gemini_configured);
     await refreshDocuments(); await refreshChats();
     lock(false);
     if (chats.length) await switchChat(chats[0].id); else await newChat();
-    if (!health.gemini_configured) error("Configure GEMINI_API_KEY in the server's .env and restart to index files and chat.");
+    if (!health.gemini_configured) error("The study service is not configured. Contact the administrator.");
   } catch(e) { error(e.message); } finally { lock(false); }
 })();

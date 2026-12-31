@@ -99,6 +99,8 @@ class TeachBuddyTests(unittest.TestCase):
         self.assertTrue(self.rag.ingest("renamed.pdf", data1)["duplicate"])
         self.assertEqual(self.fake.calls, count)
         chat = self.db.new_chat()
+        self.db.attach_document(chat["id"], doc1["id"])
+        self.db.attach_document(chat["id"], doc2["id"])
         result = self.rag.ask(chat["id"], "What is photosynthesis?", [doc1["id"], doc2["id"]])
         self.assertEqual(result["sources"][0]["name"], "biology.pdf")
         self.assertEqual(result["sources"][0]["page"], 1)
@@ -115,10 +117,11 @@ class TeachBuddyTests(unittest.TestCase):
         self.assertEqual(len(reopened.messages(chat["id"])), 4)
 
     def test_lexical_fallback_transcript_and_invalid_citations(self):
-        self.rag.ingest("lecture.json", transcript())
+        doc = self.rag.ingest("lecture.json", transcript())["document"]
         results = self.db.retrieve("Merge", [0, 0, 1, 0], None)
         self.assertEqual(results[0]["video_number"], "4")
         chat = self.db.new_chat()
+        self.db.attach_document(chat["id"], doc["id"])
         result = self.rag.ask(chat["id"], "How does merge sort work?", None)
         self.assertEqual(result["sources"][0]["start"], 5.0)
         self.fake.invalid = True
@@ -152,11 +155,11 @@ class TeachBuddyTests(unittest.TestCase):
                 ("files", ("physics.pdf", pdf(["Gravity attracts matter."]), "application/pdf")),
                 ("files", ("bad.pdf", b"bad", "application/pdf")),
             ]
-            results = client.post("/api/documents", files=files).json()["results"]
+            chat = client.post("/api/chats").json()
+            results = client.post("/api/documents", params={"chat_id":chat["id"]}, files=files).json()["results"]
             self.assertEqual([r["status"] for r in results], ["indexed", "indexed", "error"])
             docs = client.get("/api/documents").json()
             self.assertEqual(len(docs), 2)
-            chat = client.post("/api/chats").json()
             response = client.post("/api/chat", json={"chat_id": chat["id"], "question": "What is gravity?",
                 "document_ids": [results[1]["document"]["id"]]})
             self.assertEqual(response.status_code, 200)
@@ -164,6 +167,43 @@ class TeachBuddyTests(unittest.TestCase):
             self.assertEqual(len(client.get(f"/api/chats/{chat['id']}/messages").json()), 2)
             self.assertEqual(client.delete(f"/api/documents/{docs[0]['id']}").status_code, 200)
             self.assertEqual(client.post("/api/chat", json={"chat_id": chat["id"], "question": "x", "document_ids": ["deleted"]}).status_code, 400)
+
+    def test_chat_scoping_and_video_dedup(self):
+        self.fake.transcribe_video = lambda data,mime,name: [{"start": 5, "end": 20, "text": "Sorting orders items."}]
+        a,b = self.db.new_chat(),self.db.new_chat()
+        doc = self.rag.ingest("lecture.mp4",b"fake video",a["id"])["document"]
+        self.assertEqual(doc["kind"],"video")
+        self.assertEqual(self.db.chat_documents(b["id"]),[])
+        self.assertEqual(self.rag.ask(b["id"],"sorting",None)["sources"],[])
+        with self.assertRaises(InputError):
+            self.rag.ask(b["id"],"sorting",[doc["id"]])
+        answer = self.rag.ask(a["id"],"sorting",None)
+        self.assertEqual(answer["sources"][0]["start"],5)
+        calls = self.fake.calls
+        self.assertTrue(self.rag.ingest("lecture.mp4",b"fake video",b["id"])["duplicate"])
+        self.assertEqual(self.fake.calls,calls)
+        self.assertEqual(self.db.chat_documents(b["id"])[0]["id"],doc["id"])
+        self.assertTrue(self.db.rename_chat(a["id"],"Algorithms"))
+        self.assertTrue(self.db.delete_chat(a["id"]))
+        self.assertEqual(len(self.db.documents()),1)
+        self.db.record_activity();self.db.record_activity()
+        self.assertEqual(self.db.analytics()["seconds"],30)
+        self.assertEqual(self.db.analytics()["videos"],1)
+
+    def test_video_provider_protocol(self):
+        calls=[]
+        def handler(request):
+            calls.append(request.method)
+            if request.url.path=="/upload/v1beta/files":
+                return httpx.Response(200,headers={"x-goog-upload-url":"https://generativelanguage.googleapis.com/upload/session"})
+            if request.url.path=="/upload/session":
+                return httpx.Response(200,json={"file":{"name":"files/video1","uri":"https://generativelanguage.googleapis.com/v1beta/files/video1","state":"ACTIVE","mimeType":"video/mp4"}})
+            if request.method=="DELETE":return httpx.Response(200)
+            self.assertIn("fileData",json.loads(request.content)["contents"][0]["parts"][0])
+            return httpx.Response(200,json={"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":json.dumps({"segments":[{"start":0,"end":12,"text":"Sorting."}]})}]}}]})
+        provider=Gemini(self.settings,transport=httpx.MockTransport(handler))
+        self.assertEqual(provider.transcribe_video(b"mock","video/mp4","lecture.mp4")[0]["end"],12)
+        self.assertEqual(calls,["POST","POST","POST","DELETE"])
 
     def test_gemini_http_protocol(self):
         calls = []

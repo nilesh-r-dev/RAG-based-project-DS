@@ -12,7 +12,7 @@ if (incomingLink) {
   history.replaceState(null, "", cleaned.pathname + cleaned.search);
 }
 const auth = makeAuth(config);
-const state = { base: config.apiURL, session: null, epoch: 0, online: false, gemini: false, documents: [], selected: new Set(), chats: [], active: null, busy: false };
+const state = { base: config.apiURL, session: null, epoch: 0, online: false, ready: false, documents: [], attached: [], stats: null, view: "chat", selected: new Set(), chats: [], active: null, busy: false };
 let authMode = "login", authWorking = false, emailCooldownUntil = 0;
 const el = (tag, className, text) => {
   const item = document.createElement(tag);
@@ -38,17 +38,20 @@ async function api(path, options = {}, base = state.base, timeout = 180000) {
   let body;
   try { body = await response.json(); } catch (_) { throw new Error("The server did not return a valid Teach Buddy API response."); }
   if (epoch !== state.epoch) throw new Error("Your account session changed.");
-  if (!response.ok) throw new Error(typeof body.detail === "string" ? body.detail : "The request failed (" + response.status + ").");
+  if (!response.ok) throw new Error(typeof body.detail === "string" ? cleanMessage(body.detail) : "The request failed (" + response.status + ").");
   return body;
 }
+function cleanMessage(text) {
+  return String(text || "").replace(/gemini quota is exhausted or the service is busy\. retry later\.?/gi, "The study service has reached its usage limit or is busy. Please try again later.").replace(/gemini|supabase/gi, "study service");
+}
 function error(message) {
-  $("error").textContent = message || "";
+  $("error").textContent = cleanMessage(message);
   $("error").hidden = !message;
 }
 function setStatus() {
-  const ready = state.online && state.gemini;
+  const ready = state.online && state.ready;
   $("connection-dot").classList.toggle("online", ready);
-  $("connection-text").textContent = !state.base ? "Backend not set" : !state.online ? "Backend offline" : state.gemini ? "Backend online" : "AI service unavailable";
+  $("connection-text").textContent = !state.base ? "Backend not set" : !state.online ? "Backend offline" : state.ready ? "Backend online" : "AI service unavailable";
   $("setup-hint").hidden = ready;
   $("setup-hint").querySelector("strong").textContent = state.online ? "Study service unavailable." : "Study service unavailable.";
   $("setup-hint").querySelector("p").textContent = state.online
@@ -58,13 +61,14 @@ function setStatus() {
 }
 function setBusy(value) {
   state.busy = value;
-  const selectors = "#new-chat,#send,#drop-zone,#files,#attach,#select-all,#chat-list button,#document-list button,#document-list input,#connection-button,#open-settings,#retry-backend,#welcome-connect,#sign-out,#settings-signout";
+  const selectors = "#new-chat,#send,#drop-zone,#files,#attach,#chat-list button,.stored-row button,#connection-button,#open-settings,#retry-backend,#welcome-connect,#sign-out,#settings-signout";
   for (const control of document.querySelectorAll(selectors)) control.disabled = value;
   $("send").querySelector("span").textContent = value ? "Working…" : "Send";
+  for(const control of document.querySelectorAll(".chat-tool,.remove-attachment,[data-view]"))control.disabled=value;
+  if(!value){renderChats();renderDocuments();}
 }
 function closeDrawers() {
   $("sidebar").classList.remove("open");
-  $("library-panel").classList.remove("open");
   $("overlay").hidden = true;
 }
 function showDrawer(id) {
@@ -76,66 +80,111 @@ function showDrawer(id) {
 function openSettings() {
   if (state.busy) return;
   closeDrawers(); setStatus();
+  $("display-name").value = state.session?.user?.user_metadata?.full_name || $("profile-name").textContent;
+  $("account-email").textContent = state.session?.user?.email || "";
+  $("profile-status").textContent = ""; $("account-status").textContent = "";
   if (!$("settings-dialog").open) $("settings-dialog").showModal();
 }
 function updateSelection() {
   const size = state.selected.size;
-  $("selected-label").textContent = size ? size + (size === 1 ? " source selected" : " sources selected") : "No sources selected";
-  $("select-all").textContent = size && size === state.documents.length ? "Clear selection" : "Select all";
-  $("select-all").disabled = state.busy || !state.documents.length;
+  $("selected-label").textContent = size ? size + (size === 1 ? " material attached" : " materials attached") : "No materials attached";
 }
+const kindLabel = doc => doc.kind === "pdf" ? "PDF" : doc.kind === "video" ? "VIDEO" : "JSON";
+const metadata = doc => (doc.kind === "pdf" ? (doc.pages || 0) + " pages" : doc.kind === "video" ? "Video transcript" : "Lecture transcript") + " · " + doc.chunk_count + " text vectors";
 function renderDocuments() {
-  const list = $("document-list"); list.replaceChildren();
-  $("doc-count").textContent = state.documents.length;
   $("side-count").textContent = state.documents.length;
-  if (!state.documents.length) {
-    const empty = el("div", "library-empty"), file = el("div", "empty-file");
-    file.setAttribute("aria-hidden", "true");
-    for (let i=0;i<3;i++) file.append(el("span"));
-    empty.append(file,el("strong","","No materials yet"),el("p","","Upload your first PDF or transcript to start learning."));
-    list.append(empty);
-  }
-  for (const doc of state.documents) {
-    const row = el("div", "document");
-    const checkbox = el("input");
-    checkbox.type = "checkbox"; checkbox.checked = state.selected.has(doc.id); checkbox.disabled = state.busy;
-    checkbox.setAttribute("aria-label", "Search in " + doc.name);
-    checkbox.addEventListener("change", () => {
-      checkbox.checked ? state.selected.add(doc.id) : state.selected.delete(doc.id);
-      updateSelection();
-    });
-    const icon = el("div", "doc-icon" + (doc.kind === "pdf" ? "" : " json"), doc.kind === "pdf" ? "PDF" : "JSON");
-    const info = el("div", "doc-info");
-    info.append(el("strong","",doc.name),el("div","doc-meta",(doc.kind === "pdf" ? doc.pages + " pages" : "Lecture transcript") + " · " + doc.chunk_count + " chunks"));
-    if (doc.skipped_pages?.length) info.append(el("div","doc-meta",doc.skipped_pages.length + " page(s) require OCR"));
-    const remove = el("button","remove-doc","×");
-    remove.type = "button"; remove.disabled = state.busy;
-    remove.setAttribute("aria-label","Delete " + doc.name);
-    remove.addEventListener("click", () => removeDocument(doc));
-    row.append(checkbox, icon, info, remove); list.append(row);
+  const container = $("chat-attachments"); container.replaceChildren();
+  container.hidden = !state.attached.length;
+  for (const doc of state.attached) {
+    const chip = el("div","attachment-chip");
+    const label = el("span","file-type",kindLabel(doc));
+    const title = el("span","attachment-name",doc.name); title.title = doc.name;
+    const remove = el("button","remove-attachment","×"); remove.type = "button"; remove.disabled = state.busy;
+    remove.setAttribute("aria-label","Detach " + doc.name); remove.onclick = () => detach(doc);
+    chip.append(label,title,remove); container.append(chip);
   }
   updateSelection();
+  if (state.view === "documents") renderPage();
 }
 async function refreshDocuments() {
-  const old = new Set(state.documents.map(d=>d.id));
   const docs = await api("/api/documents");
-  if (!Array.isArray(docs)) throw new Error("The backend document API returned an invalid result.");
+  if (!Array.isArray(docs)) throw new Error("Could not load stored documents.");
   state.documents = docs;
-  state.selected = new Set(docs.filter(d=>state.selected.has(d.id)||!old.has(d.id)).map(d=>d.id));
-  renderDocuments();
+  state.attached = state.active ? await api("/api/chats/" + encodeURIComponent(state.active) + "/documents") : [];
+  state.selected = new Set(state.attached.map(d=>d.id)); renderDocuments();
 }
 function renderChats() {
   $("chat-list").replaceChildren();
   $("chat-count").textContent = state.chats.length;
   if (!state.chats.length) $("chat-list").append(el("p","sidebar-empty","Your conversations will appear here."));
   for (const chat of state.chats) {
-    const button = el("button","chat-item" + (chat.id === state.active ? " active" : ""), chat.title);
-    button.type = "button"; button.disabled = state.busy; button.title = chat.title;
-    button.addEventListener("click", () => switchChat(chat.id));
-    $("chat-list").append(button);
+    const row = el("div","chat-row" + (chat.id === state.active && state.view === "chat" ? " active" : ""));
+    const button = el("button","chat-item",chat.title); button.type = "button"; button.disabled = state.busy; button.title = chat.title;
+    button.onclick = () => switchChat(chat.id);
+    const rename = el("button","chat-tool","✎"); rename.title = "Rename chat"; rename.setAttribute("aria-label","Rename " + chat.title); rename.onclick = () => renameChat(chat); rename.disabled = state.busy;
+    const del = el("button","chat-tool","×"); del.title = "Delete chat"; del.setAttribute("aria-label","Delete " + chat.title); del.onclick = () => deleteChat(chat); del.disabled = state.busy;
+    row.append(button,rename,del); $("chat-list").append(row);
   }
-  $("chat-title").textContent = state.chats.find(c=>c.id===state.active)?.title || "New conversation";
+  if (state.view === "chat") $("chat-title").textContent = state.chats.find(c=>c.id===state.active)?.title || "New conversation";
 }
+async function renameChat(chat) {
+  if (state.busy) return;
+  const title = prompt("Rename chat",chat.title)?.trim(); if (!title || title === chat.title) return;
+  if (title.length > 100) { alert("Use a name of 100 characters or fewer."); return; }
+  setBusy(true); try { await api("/api/chats/"+chat.id,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({title})}); await refreshChats(); }
+  catch(e){alert(cleanMessage(e.message));} finally {setBusy(false);}
+}
+async function deleteChat(chat) {
+  if (state.busy || !confirm("Delete “"+chat.title+"” and its messages? Stored files will remain.")) return;
+  setBusy(true); try {
+    await api("/api/chats/"+chat.id,{method:"DELETE"});
+    if(state.active===chat.id){state.active=null;state.attached=[];state.selected.clear();clearChat();renderDocuments();}
+    await refreshChats(); if(state.view!=="chat") await refreshPage();
+  } catch(e){alert(cleanMessage(e.message));} finally{setBusy(false);}
+}
+async function detach(doc) {
+  if(state.busy || !state.active)return;
+  setBusy(true); try{await api("/api/chats/"+state.active+"/documents/"+doc.id,{method:"DELETE"});await refreshDocuments();}
+  catch(e){error(e.message);}finally{setBusy(false);}
+}
+async function attachStored(doc) {
+  if(state.busy)return;
+  setBusy(true); try{if(!state.active)await createChat();await api("/api/chats/"+state.active+"/documents/"+doc.id,{method:"POST"});await refreshDocuments();showView("chat");}
+  catch(e){alert(cleanMessage(e.message));}finally{setBusy(false);}
+}
+const pageInfo = {dashboard:["Dashboard","Your study workspace at a glance."],documents:["Stored documents","Your indexed materials. Attach a stored file to the current chat only when needed."],analytics:["Analytics","Track your learning and study material activity."],hours:["Hours spent","Estimated active study time, recorded while this tab is visible and in use."]};
+function showView(view) {
+  state.view=view; document.querySelector(".header-caption").textContent = view==="chat"?"Study chat":"Workspace"; $("workspace-page").hidden=view==="chat"; $("chat-scroll").hidden=view!=="chat"; $("composer-region").hidden=view!=="chat";
+  for(const b of document.querySelectorAll("[data-view]")) b.classList.toggle("nav-active",b.dataset.view===view);
+  renderChats();closeDrawers();
+  if(view!=="chat"){const [title,desc]=pageInfo[view];$("chat-title").textContent=title;$("page-title").textContent=title;$("page-description").textContent=desc;renderPage();}
+}
+function metric(label,value,detail) {
+  const card=el("article","metric");card.append(el("span","metric-label",label),el("strong","metric-value",String(value)),el("span","metric-detail",detail));return card;
+}
+function duration(seconds) { const mins=Math.floor((Number(seconds)||0)/60);return Math.floor(mins/60)+"h "+mins%60+"m"; }
+function renderPage() {
+  const root=$("page-content");root.replaceChildren();
+  if(state.view==="documents") {
+    if(!state.documents.length){root.append(el("div","page-empty","No stored materials. Attach a PDF or video in a chat to begin."));return;}
+    const list=el("div","stored-list");
+    for(const doc of state.documents){const row=el("article","stored-row");const icon=el("span","stored-icon",kindLabel(doc));const info=el("div","stored-info");info.append(el("strong","",doc.name),el("p","",metadata(doc)+(doc.skipped_pages?.length?" · "+doc.skipped_pages.length+" page(s) need OCR":"")));
+      const attach=el("button","secondary",state.attached.some(d=>d.id===doc.id)?"In current chat":"Attach to chat");attach.disabled=state.busy||state.attached.some(d=>d.id===doc.id);attach.onclick=()=>attachStored(doc);
+      const remove=el("button","secondary danger","Delete");remove.disabled=state.busy;remove.onclick=()=>removeDocument(doc);
+      row.append(icon,info,attach,remove);list.append(row);
+    } root.append(list);return;
+  }
+  if(!state.stats){root.append(el("div","page-empty","Loading study statistics…"));return;}
+  const stats=state.stats, grid=el("div","metrics-grid");
+  if(state.view!=="hours")grid.append(metric("Conversations",stats.chats,"Saved chats"),metric("Stored documents",stats.documents,"PDFs, transcripts and videos"),metric("Questions asked",stats.questions,"Saved study questions"),metric("Videos indexed",stats.videos,"Searchable lecture videos"));
+  grid.append(metric("Active study time",duration(stats.seconds),"Since tracking was enabled"));root.append(grid);
+  const chart=el("section","activity-card");chart.append(el("h3","","Last 7 days"),el("p","","Active study time · UTC"));
+  const days=new Map((stats.days||[]).map(d=>[d.day,Number(d.seconds)]));const bars=el("div","activity-bars");
+  for(let i=6;i>=0;i--){const dt=new Date(Date.now()-i*86400000),date=dt.toISOString().slice(0,10),seconds=days.get(date)||0;const b=el("div","activity-column"),track=el("div","activity-track"),fill=el("div","activity-fill");fill.style.height=Math.min(100,seconds/Math.max(3600,...days.values())*100)+"%";track.append(fill);b.append(el("span","bar-value",Math.floor(seconds/60)+"m"),track,el("span","bar-day",dt.toLocaleDateString("en",{weekday:"short",timeZone:"UTC"})));bars.append(b);}chart.append(bars);root.append(chart);
+  if(state.view==="dashboard"){const recent=el("section","activity-card");recent.append(el("h3","","Recent conversations"));for(const chat of state.chats.slice(0,5)){const b=el("button","recent-row",chat.title);b.onclick=()=>switchChat(chat.id);recent.append(b);}if(!state.chats.length)recent.append(el("p","","Start a conversation to see it here."));root.append(recent);}
+}
+async function refreshPage(){if(state.view==="chat")return;try{if(state.view==="documents")await refreshDocuments();else {state.stats=await api("/api/analytics");renderPage();}}catch(e){$("page-content").replaceChildren(el("div","error",cleanMessage(e.message)));}}
+async function openPage(view){if(state.busy)return;showView(view);await refreshPage();}
 async function refreshChats() {
   const chats = await api("/api/chats");
   if (!Array.isArray(chats)) throw new Error("The backend chat API returned an invalid result.");
@@ -160,7 +209,7 @@ function message(role, content, sources = [], pending = false) {
       const sourceList = el("div","source-list"); sourceList.append(el("h3","", "Referenced study materials"));
       for (const source of sources) {
         const detail = el("details","source-item");
-        const location = source.kind === "pdf" ? "Page " + source.page : "Video " + source.video_number + " · " + formatTime(source.start) + "–" + formatTime(source.end);
+        const location = source.kind === "pdf" ? "Page " + source.page : formatTime(source.start) + "–" + formatTime(source.end);
         detail.append(el("summary","", "[" + source.id + "] " + (source.title || source.name) + " · " + location),el("p","",source.text));
         sourceList.append(detail);
       }
@@ -177,9 +226,11 @@ function clearChat() {
 }
 function restoreWelcome() { $("welcome").hidden = $("messages").children.length > 0; }
 async function loadChat(id) {
-  const messages = await api("/api/chats/" + encodeURIComponent(id) + "/messages");
-  if (!Array.isArray(messages)) throw new Error("The backend chat history is invalid.");
-  state.active = id; renderChats(); clearChat();
+  const path = "/api/chats/" + encodeURIComponent(id);
+  const [messages, attachments] = await Promise.all([api(path + "/messages"), api(path + "/documents")]);
+  if (!Array.isArray(messages) || !Array.isArray(attachments)) throw new Error("Could not load the conversation.");
+  state.active = id; state.attached=attachments; state.selected=new Set(attachments.map(d=>d.id));
+  $("upload-status").hidden=true; showView("chat"); renderDocuments(); clearChat();
   for (const m of messages) message(m.role, m.content, m.sources);
 }
 async function switchChat(id) {
@@ -192,7 +243,7 @@ async function switchChat(id) {
 }
 async function createChat() {
   const chat = await api("/api/chats",{method:"POST"});
-  state.active = chat.id; clearChat(); await refreshChats();
+  state.active = chat.id; state.attached=[]; state.selected.clear(); $("upload-status").hidden=true; clearChat(); renderDocuments(); showView("chat"); await refreshChats();
   return chat.id;
 }
 async function newChat() {
@@ -205,7 +256,7 @@ async function newChat() {
   finally { if (epoch === state.epoch) { setBusy(false); updateSelection(); } }
 }
 function resetWorkspace() {
-  state.documents = []; state.selected = new Set(); state.chats = []; state.active = null;
+  state.documents = []; state.attached=[]; state.stats=null; state.selected = new Set(); state.chats = []; state.active = null; showView("chat");
   renderDocuments(); renderChats(); clearChat(); $("upload-status").hidden = true;
 }
 async function connectToBackend() {
@@ -214,17 +265,17 @@ async function connectToBackend() {
   setBusy(true); error("");
   try {
     const health = await api("/api/health", {}, state.base, 90000);
-    if (health.status !== "ok" || typeof health.gemini_configured !== "boolean" || health.auth_required !== true) {
-      throw new Error("The configured backend is not an authenticated Teach Buddy v3 API.");
+    if (health.status !== "ok" || typeof (health.ai_ready ?? health.gemini_configured) !== "boolean" || health.auth_required !== true) {
+      throw new Error("The configured backend is not an authenticated Teach Buddy API.");
     }
-    state.online = true; state.gemini = health.gemini_configured; setStatus();
+    state.online = true; state.ready = (health.ai_ready ?? health.gemini_configured); setStatus();
     await refreshDocuments(); await refreshChats();
     if (state.chats.length && !state.active) await loadChat(state.chats[0].id);
     if ($("settings-dialog").open) $("settings-dialog").close();
-    if (!state.gemini) error("The backend is online, but the AI service is not configured.");
+    if (!state.ready) error("The backend is online, but the AI service is not configured.");
   } catch(e) {
     if (epoch !== state.epoch) return;
-    state.online = false; state.gemini = false; setStatus(); error(e.message);
+    state.online = false; state.ready = false; setStatus(); error(e.message);
   } finally {
     if (epoch === state.epoch) { setBusy(false); updateSelection(); }
   }
@@ -292,19 +343,20 @@ function markEmailSent() { emailCooldownUntil = Date.now() + 60000; }
 function applySession(session, recovery = false) {
   if (recovery) {
     if (authMode === "recovery" && state.session?.user?.id === session?.user?.id) { state.session = session; return; }
-    state.session = session; state.epoch++; state.online = false; state.gemini = false;
+    state.session = session; state.epoch++; state.online = false; state.ready = false;
     resetWorkspace(); setBusy(false); setStatus(); displayAuthMode("recovery");
     document.body.classList.add("auth-gated"); $("auth-screen").hidden = false; return;
   }
   const prior = state.session?.user?.id;
   state.session = session;
   if (session && prior === session.user.id && authMode !== "recovery" && !document.body.classList.contains("auth-gated")) return;
-  state.epoch++; state.online = false; state.gemini = false;
+  state.epoch++; state.online = false; state.ready = false;
   resetWorkspace(); $("question").value = ""; $("files").value = ""; error(""); setBusy(false); setStatus(); closeDrawers();
   if ($("settings-dialog").open) $("settings-dialog").close();
   document.body.classList.toggle("auth-gated", !session);
   $("auth-screen").hidden = Boolean(session);
   if (!session) { displayAuthMode("login"); return; }
+  lastActivity=Date.now();activeSince=Date.now();
   authMode = "login"; $("auth-password").value = "";
   const name = session.user.user_metadata?.full_name || session.user.email?.split("@")[0] || "My workspace";
   $("profile-name").textContent = name; $("profile-email").textContent = session.user.email || "";
@@ -383,7 +435,7 @@ $("google-login").addEventListener("click", async ()=>{
   try {
     const {error: failure} = await auth.auth.signInWithOAuth({provider:"google",options:{redirectTo:location.origin}});
     if (failure) throw failure;
-  } catch(e) { authNotice(e.message); authBusy(false); }
+  } catch(e) { authNotice(authErrorMessage(e)); authBusy(false); }
 });
 $("auth-toggle").addEventListener("click", ()=>{ incomingLink = null; displayAuthMode(authMode === "login" ? "signup" : "login"); });
 $("forgot-password").addEventListener("click", ()=>displayAuthMode("reset"));
@@ -430,30 +482,32 @@ else {
 function startUpload() {
   if (state.busy) return;
   if (!state.online) { openSettings(); return; }
-  if (!state.gemini) { error("The AI service is not configured."); return; }
+  if (!state.ready) { error("The AI service is not configured."); return; }
   $("files").click();
 }
 async function uploadFiles(files) {
   if (state.busy || !files.length) return;
   if (!state.online) { openSettings(); return; }
-  if (!state.gemini) { error("The AI service must be available before uploading."); return; }
+  if (!state.ready) { error("The AI service must be available before uploading."); return; }
   const status = $("upload-status"); status.hidden = false;
   if (files.length > 10) { status.textContent = "Choose up to 10 files at a time."; return; }
   if (files.reduce((sum, f)=>sum+f.size,0)>40*1024*1024) { status.textContent = "Total upload must not exceed 40 MB."; return; }
-  if (files.some(f=>f.size > 20*1024*1024 || !/\.(pdf|json)$/i.test(f.name))) {
-    status.textContent = "Upload PDF or JSON files no larger than 20 MB each."; return;
+  if (files.some(f=>f.size > 20*1024*1024 || !/\.(pdf|json|mp4|mov|webm|mpeg|mpg|avi)$/i.test(f.name))) {
+    status.textContent = "Upload PDFs, JSON, or videos (MP4, MOV, WebM, MPEG, AVI) no larger than 20 MB each."; return;
   }
   const epoch = state.epoch;
   setBusy(true); error("");
   status.textContent = "Indexing " + files.length + " file(s). This may take a few minutes.";
   try {
+    if (!state.active) await createChat();
+    status.hidden=false; status.textContent="Processing and indexing your materials… Videos may take several minutes.";
     const form = new FormData();
     for (const file of files) form.append("files",file);
-    const result = await api("/api/documents",{method:"POST",body:form},state.base,300000);
+    const result = await api("/api/documents?chat_id="+encodeURIComponent(state.active),{method:"POST",body:form},state.base,600000);
     if (!Array.isArray(result.results)) throw new Error("The backend returned an invalid upload result.");
-    status.textContent = result.results.map(r=>r.filename + ": " + (r.status==="error" ? r.error : r.status==="duplicate" ? "Already indexed" : "Indexed" + (r.document?.skipped_pages?.length ? " (some pages need OCR)" : ""))).join("\n");
+    status.textContent = result.results.map(r=>r.filename + ": " + (r.status==="error" ? cleanMessage(r.error) : r.status==="duplicate" ? "Already indexed" : "Indexed" + (r.document?.skipped_pages?.length ? " (some pages need OCR)" : ""))).join("\n");
     await refreshDocuments();
-  } catch(e) { if (epoch === state.epoch) { status.textContent = e.message; try { await refreshDocuments(); } catch(_) {} } }
+  } catch(e) { if (epoch === state.epoch) { status.textContent = cleanMessage(e.message); try { await refreshDocuments(); } catch(_) {} } }
   finally { if (epoch === state.epoch) { $("files").value = ""; setBusy(false); updateSelection(); } }
 }
 async function removeDocument(doc) {
@@ -461,7 +515,7 @@ async function removeDocument(doc) {
   const epoch = state.epoch;
   setBusy(true); error("");
   try { await api("/api/documents/" + encodeURIComponent(doc.id),{method:"DELETE"}); await refreshDocuments(); }
-  catch(e) { if (epoch === state.epoch) error(e.message); }
+  catch(e) { if (epoch === state.epoch) alert(cleanMessage(e.message)); }
   finally { if (epoch === state.epoch) { setBusy(false); updateSelection(); } }
 }
 async function ask(event) {
@@ -470,8 +524,8 @@ async function ask(event) {
   const question = $("question").value.trim();
   if (!question) return;
   if (!state.online) { openSettings(); return; }
-  if (!state.gemini) { error("The AI service must be available before asking questions."); return; }
-  if (!state.selected.size) { error("Upload and select at least one study material to ask a grounded question."); showDrawer("library-panel"); return; }
+  if (!state.ready) { error("The AI service must be available before asking questions."); return; }
+  if (!state.selected.size) { error("Attach a PDF or video to this chat before asking a question."); return; }
   const epoch = state.epoch;
   setBusy(true); error("");
   let userRow, pending, saved = false;
@@ -498,19 +552,31 @@ $("close-settings").addEventListener("click",()=>{if(!state.busy)$("settings-dia
 $("settings-dialog").addEventListener("cancel",e=>{if(state.busy)e.preventDefault()});
 $("retry-backend").addEventListener("click",connectToBackend);
 $("menu").addEventListener("click",()=>showDrawer("sidebar"));
-$("open-library").addEventListener("click",()=>{showDrawer("library-panel");$("drop-zone").focus()});
-$("library-toggle").addEventListener("click",()=>showDrawer("library-panel"));
-$("close-library").addEventListener("click",closeDrawers);
+for(const b of document.querySelectorAll("[data-view]")) b.onclick=()=>openPage(b.dataset.view);
+$("page-refresh").onclick=refreshPage;
 $("overlay").addEventListener("click",closeDrawers);
-window.addEventListener("resize",()=> { if(innerWidth>980)closeDrawers(); });
+window.addEventListener("resize",()=> { if(innerWidth>670)closeDrawers(); });
 $("drop-zone").addEventListener("click",startUpload); $("attach").addEventListener("click",startUpload);
 $("files").addEventListener("change",e=>uploadFiles(Array.from(e.target.files)));
 for (const e of ["dragenter","dragover"]) $("drop-zone").addEventListener(e,event=>{event.preventDefault();if(!state.busy)$("drop-zone").classList.add("dragging")});
 for (const e of ["dragleave","drop"]) $("drop-zone").addEventListener(e,event=>{event.preventDefault();$("drop-zone").classList.remove("dragging")});
 $("drop-zone").addEventListener("drop",e=>uploadFiles(Array.from(e.dataTransfer.files)));
-$("select-all").addEventListener("click",()=>{
-  if(state.busy)return; state.selected=state.selected.size===state.documents.length?new Set():new Set(state.documents.map(d=>d.id));renderDocuments();
-});
+$("profile-form").onsubmit=async e=>{
+  e.preventDefault();const name=$("display-name").value.trim();if(!name||!auth)return;const epoch=state.epoch;
+  try{const {data,error:failure}=await auth.auth.updateUser({data:{full_name:name}});if(failure)throw failure;if(epoch!==state.epoch)return;state.session.user=data.user;$("profile-name").textContent=name;$("profile-mark").textContent=name.slice(0,2).toUpperCase();$("profile-status").textContent="Profile saved.";}catch(e){$("profile-status").textContent=authErrorMessage(e);}
+};
+$("account-reset").onclick=async()=>{
+  if(!auth||!state.session?.user?.email)return;
+  const button=$("account-reset");button.disabled=true;$("account-status").textContent="";
+  try{const {error:failure}=await auth.auth.resetPasswordForEmail(state.session.user.email,{redirectTo:location.origin});if(failure)throw failure;$("account-status").textContent="Check your email for a reset link and code.";}catch(e){$("account-status").textContent=authErrorMessage(e);}finally{setTimeout(()=>button.disabled=false,60000);}
+};
+var lastActivity=Date.now(), activeSince=Date.now();
+for(const event of ["pointerdown","keydown","scroll","touchstart"])window.addEventListener(event,()=>lastActivity=Date.now(),{passive:true,capture:true});
+document.addEventListener("visibilitychange",()=>{activeSince=Date.now();});
+setInterval(async()=>{
+  if(!state.session||!state.online||document.hidden||Date.now()-activeSince<25000||Date.now()-lastActivity>120000)return;
+  try{await api("/api/activity",{method:"POST"},state.base,15000);}catch(_){}
+},30000);
 $("question-form").addEventListener("submit",ask);
 $("question").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("question-form").requestSubmit()}});
 for (const button of document.querySelectorAll("[data-prompt]")) button.addEventListener("click",()=>{$("question").value=button.dataset.prompt;$("question").focus()});

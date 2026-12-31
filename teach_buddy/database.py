@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS metadata (
 CREATE TABLE IF NOT EXISTS documents (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
-    kind TEXT NOT NULL CHECK(kind IN ('pdf','transcript')),
+    kind TEXT NOT NULL CHECK(kind IN ('pdf','transcript','video')),
     sha256 TEXT NOT NULL UNIQUE,
     bytes INTEGER NOT NULL,
     pages INTEGER,
@@ -60,6 +60,14 @@ CREATE TABLE IF NOT EXISTS messages (
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS messages_chat_id ON messages(chat_id,id);
+CREATE TABLE IF NOT EXISTS chat_documents (
+    chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    PRIMARY KEY(chat_id,document_id)
+);
+CREATE TABLE IF NOT EXISTS study_activity (
+    day TEXT PRIMARY KEY, seconds INTEGER NOT NULL, last_seen INTEGER NOT NULL
+);
 """
 
 STOPWORDS = set("a an the this that these those is are was were be been being to for of and or in on with it can could what which when where who why how do does did tell me about explain please give define describe".split())
@@ -89,6 +97,26 @@ class Database:
         with self.connect() as con:
             con.execute("PRAGMA journal_mode=WAL")
             con.executescript(SCHEMA)
+            old_schema = con.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='documents'").fetchone()[0]
+            if "'video'" not in old_schema:
+                # Rebuild the legacy CHECK constraint without deleting documents or chunks.
+                con.commit()
+                con.execute("PRAGMA foreign_keys=OFF")
+                try:
+                    con.execute("BEGIN IMMEDIATE")
+                    con.execute(old_schema.replace("CREATE TABLE documents", "CREATE TABLE documents_v4", 1)
+                                .replace("'pdf','transcript'", "'pdf','transcript','video'"))
+                    con.execute("INSERT INTO documents_v4 SELECT * FROM documents")
+                    con.execute("DROP TABLE documents")
+                    con.execute("ALTER TABLE documents_v4 RENAME TO documents")
+                    if con.execute("PRAGMA foreign_key_check").fetchone():
+                        raise RuntimeError("Local document migration failed foreign key validation.")
+                    con.commit()
+                except Exception:
+                    con.rollback()
+                    raise
+                finally:
+                    con.execute("PRAGMA foreign_keys=ON")
             signature = f"{self.settings.embedding_model}:{self.settings.dimensions}"
             old = con.execute("SELECT value FROM metadata WHERE key='embedding_signature'").fetchone()
             if old and old[0] != signature and con.execute("SELECT 1 FROM documents LIMIT 1").fetchone():
@@ -220,3 +248,44 @@ class Database:
                         (chat_id, answer, json.dumps(sources, ensure_ascii=False)))
             title = question[:60] if chat["title"] == "New chat" else chat["title"]
             con.execute("UPDATE chats SET title=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", (title, chat_id))
+
+
+    def chat_documents(self, chat_id):
+        with self.connect() as con:
+            return [self._document(con, row) for row in con.execute(
+                "SELECT d.* FROM documents d JOIN chat_documents cd ON d.id=cd.document_id WHERE cd.chat_id=? ORDER BY created_at DESC", (chat_id,))]
+
+    def attach_document(self, chat_id, document_id):
+        with self.connect() as con:
+            con.execute("INSERT OR IGNORE INTO chat_documents(chat_id,document_id) VALUES (?,?)", (chat_id, document_id))
+
+    def detach_document(self, chat_id, document_id):
+        with self.connect() as con:
+            con.execute("DELETE FROM chat_documents WHERE chat_id=? AND document_id=?", (chat_id, document_id))
+
+    def rename_chat(self, chat_id, title):
+        with self.connect() as con:
+            return con.execute("UPDATE chats SET title=? WHERE id=?", (title, chat_id)).rowcount > 0
+
+    def delete_chat(self, chat_id):
+        with self.connect() as con:
+            return con.execute("DELETE FROM chats WHERE id=?", (chat_id,)).rowcount > 0
+
+    def record_activity(self):
+        import time
+        from datetime import datetime, timezone
+        now = int(time.time())
+        day = datetime.now(timezone.utc).date().isoformat()
+        with self.connect() as con:
+            con.execute("""INSERT INTO study_activity(day,seconds,last_seen) VALUES(?,30,?)
+                ON CONFLICT(day) DO UPDATE SET seconds=min(86400,study_activity.seconds+30),last_seen=excluded.last_seen
+                WHERE excluded.last_seen-study_activity.last_seen>=25""", (day, now))
+
+    def analytics(self):
+        with self.connect() as con:
+            return {"chats": con.execute("SELECT count(*) FROM chats").fetchone()[0],
+                    "documents": con.execute("SELECT count(*) FROM documents").fetchone()[0],
+                    "questions": con.execute("SELECT count(*) FROM messages WHERE role='user'").fetchone()[0],
+                    "videos": con.execute("SELECT count(*) FROM documents WHERE kind='video'").fetchone()[0],
+                    "seconds": con.execute("SELECT coalesce(sum(seconds),0) FROM study_activity").fetchone()[0],
+                    "days": [dict(r) for r in con.execute("SELECT day,seconds FROM study_activity WHERE day>=date('now','-6 days') ORDER BY day")]}

@@ -10,9 +10,9 @@ export function trustedOrigin(raw, allowLocal = false) {
 }
 export function readConfig(env) {
   let authURL = "", apiURL = "", issue = "";
-  try { authURL = trustedOrigin(env.VITE_SUPABASE_URL || ""); } catch (_) { issue = "Supabase URL is not configured."; }
+  try { authURL = trustedOrigin(env.VITE_SUPABASE_URL || ""); } catch (_) { issue = "The authentication endpoint is not configured."; }
   const key = (env.VITE_SUPABASE_PUBLISHABLE_KEY || "").trim();
-  if (!key.startsWith("sb_publishable_")) issue = "Supabase publishable key is not configured.";
+  if (!key.startsWith("sb_publishable_")) issue = "The authentication service is not configured.";
   try { apiURL = trustedOrigin(env.VITE_API_URL || "", Boolean(env.DEV)); } catch (_) {}
   return { authURL, apiURL, key, issue, google: env.VITE_ENABLE_GOOGLE_AUTH === "true" };
 }
@@ -52,7 +52,10 @@ export function authErrorMessage(error) {
     return "Too many requests. Wait a few minutes before trying again. Avoid repeated clicks.";
   if (error?.code === "email_address_not_authorized")
     return "Email delivery is not available for this address yet. Contact the application administrator.";
-  return message || "Authentication failed. Please try again.";
+  if (/invalid login credentials/i.test(message)) return "Incorrect email or password.";
+  if (/password/i.test(message) && /weak|short|least|different|same/i.test(message)) return "Choose a strong new password of at least 8 characters.";
+  if (/already registered|already exists/i.test(message)) return "An account already exists. Sign in or reset your password.";
+  return "Authentication failed. Please try again.";
 }
 export function emailVerification(mode, email, code, link) {
   const recovery = mode === "recovery-link" || mode === "recovery-code";

@@ -29,6 +29,10 @@ class AskRequest(BaseModel):
     document_ids: list[str] | None = Field(default=None, max_length=500)
 
 
+class RenameRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=100)
+
+
 class LocalRateLimiter:
     """Per-user, per-process provider abuse guard. Use a shared limiter when scaling replicas."""
     def __init__(self):
@@ -71,10 +75,10 @@ def create_app(settings=None, provider=None, *, cloud_transport=None):
             if client:
                 client.close()
 
-    app = FastAPI(title="Teach Buddy Chat", version="3.0.0", lifespan=lifespan)
+    app = FastAPI(title="Teach Buddy Chat", version="4.0.0", lifespan=lifespan)
     if settings.frontend_origins:
         app.add_middleware(CORSMiddleware, allow_origins=list(settings.frontend_origins),
-                           allow_credentials=False, allow_methods=["GET","POST","DELETE","OPTIONS"],
+                           allow_credentials=False, allow_methods=["GET","POST","PATCH","DELETE","OPTIONS"],
                            allow_headers=["Authorization","Content-Type"])
 
     @app.middleware("http")
@@ -115,7 +119,7 @@ def create_app(settings=None, provider=None, *, cloud_transport=None):
 
     @app.get("/api/health")
     def health():
-        return {"status": "ok", "gemini_configured": bool(settings.api_key), "model": settings.model,
+        return {"status": "ok", "version": "4.0.0", "ai_ready": bool(settings.api_key), "gemini_configured": bool(settings.api_key), "model": settings.model,
                 "embedding_model": settings.embedding_model, "database": "Supabase PostgreSQL" if cloud else "SQLite",
                 "auth_required": cloud}
 
@@ -124,8 +128,12 @@ def create_app(settings=None, provider=None, *, cloud_transport=None):
         return db.documents()
 
     @app.post("/api/documents")
-    async def upload(files: list[UploadFile] = File(...), db=Depends(get_database)):
+    async def upload(files: list[UploadFile] = File(...), chat_id: str | None = None, db=Depends(get_database)):
         try:
+            if cloud and not chat_id:
+                raise HTTPException(400, "Choose a chat before uploading.")
+            if chat_id and not db.chat_exists(chat_id):
+                raise HTTPException(404, "Chat not found.")
             bound_rate(db, "upload", 5, 900)
             if not 1 <= len(files) <= settings.max_files:
                 raise HTTPException(400, f"Select 1–{settings.max_files} files at a time.")
@@ -138,7 +146,7 @@ def create_app(settings=None, provider=None, *, cloud_transport=None):
             for file in files:
                 try:
                     data = await file.read(settings.max_file_bytes + 1)
-                    result = await run_in_threadpool(rag.ingest, file.filename or "", data)
+                    result = await run_in_threadpool(rag.ingest, file.filename or "", data, chat_id)
                     results.append({"filename": file.filename, "status": "duplicate" if result["duplicate"] else "indexed", **result})
                 except (InputError, ProviderError) as exc:
                     results.append({"filename": file.filename, "status": "error", "error": str(exc)})
@@ -160,6 +168,50 @@ def create_app(settings=None, provider=None, *, cloud_transport=None):
     @app.post("/api/chats", status_code=201)
     def new_chat(db=Depends(get_database)):
         return db.new_chat()
+
+    @app.get("/api/chats/{chat_id}/documents")
+    def chat_documents(chat_id: str, db=Depends(get_database)):
+        if not db.chat_exists(chat_id):
+            raise HTTPException(404, "Chat not found.")
+        return db.chat_documents(chat_id)
+
+    @app.post("/api/chats/{chat_id}/documents/{document_id}")
+    def attach_document(chat_id: str, document_id: str, db=Depends(get_database)):
+        if not db.chat_exists(chat_id) or not any(d["id"] == document_id for d in db.documents()):
+            raise HTTPException(404, "Chat or document not found.")
+        db.attach_document(chat_id, document_id)
+        return {"attached": True}
+
+    @app.delete("/api/chats/{chat_id}/documents/{document_id}")
+    def detach_document(chat_id: str, document_id: str, db=Depends(get_database)):
+        if not db.chat_exists(chat_id):
+            raise HTTPException(404, "Chat not found.")
+        db.detach_document(chat_id, document_id)
+        return {"detached": True}
+
+    @app.patch("/api/chats/{chat_id}")
+    def rename_chat(chat_id: str, request: RenameRequest, db=Depends(get_database)):
+        title = request.title.strip()
+        if not title:
+            raise HTTPException(400, "Enter a chat name.")
+        if not db.rename_chat(chat_id, title):
+            raise HTTPException(404, "Chat not found.")
+        return {"renamed": True}
+
+    @app.delete("/api/chats/{chat_id}")
+    def delete_chat(chat_id: str, db=Depends(get_database)):
+        if not db.delete_chat(chat_id):
+            raise HTTPException(404, "Chat not found.")
+        return {"deleted": True}
+
+    @app.get("/api/analytics")
+    def analytics(db=Depends(get_database)):
+        return db.analytics()
+
+    @app.post("/api/activity")
+    def activity(db=Depends(get_database)):
+        db.record_activity()
+        return {"recorded": True}
 
     @app.get("/api/chats/{chat_id}/messages")
     def messages(chat_id: str, db=Depends(get_database)):

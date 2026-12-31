@@ -1,3 +1,26 @@
+# v4 workspace data flow
+
+```mermaid
+flowchart LR
+  U[User in chat] --> F[Upload PDF or video]
+  F --> D{File hash already indexed?}
+  D -- Yes --> L[Attach existing document to chat]
+  D -- No --> E[PDF text / timestamped video transcript]
+  E --> V[Chunk text and batch embeddings]
+  V --> DB[(Owner-scoped documents + vectors)]
+  DB --> L
+  L --> R[Chat-scoped hybrid retrieval]
+  Q[Question] --> R
+  R --> A[Grounded answer + page/time citations]
+  A --> H[Chat history]
+  U --> T[Visible active-time heartbeat]
+  T --> S[(Daily activity)]
+```
+
+Database additions: `tb_chat_documents` (composite owner foreign keys, cascade links) and `tb_study_activity` (per-user daily counters with owner RLS). `tb_workspace_stats` and `tb_record_activity` are invoker functions restricted to authenticated users. Existing materials are retained; they are not implicitly attached to a new chat. Video binary is only temporarily processed, not retained in the database.
+
+---
+
 # Teach Buddy Chat v3 architecture
 
 Original flow: video → FFmpeg → Whisper → JSON → Ollama → Joblib → local cosine search. The upgraded app supports multiple PDFs, retains the lecture transcript workflow, uses Gemini embeddings and answers, and adds a shared cloud database with per-account isolation.

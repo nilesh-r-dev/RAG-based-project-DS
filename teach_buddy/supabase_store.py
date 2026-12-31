@@ -181,3 +181,33 @@ class SupabaseStore:
             "p_chat_id": uuid_string(chat_id), "p_question": question,
             "p_answer": answer, "p_sources": sources,
         })
+
+
+    def chat_documents(self, chat_id):
+        rows = self._rows("tb_chat_documents", self._owner(chat_id=f"eq.{uuid_string(chat_id)}",
+                         select="document_id", limit=100))
+        ids = {r["document_id"] for r in rows}
+        return [d for d in self.documents() if d["id"] in ids]
+
+    def attach_document(self, chat_id, document_id):
+        self._request("POST", "tb_chat_documents", data={"user_id": self.user_id,
+                      "chat_id": uuid_string(chat_id), "document_id": uuid_string(document_id)},
+                      params={"on_conflict": "chat_id,document_id"}, prefer="resolution=ignore-duplicates,return=minimal")
+
+    def detach_document(self, chat_id, document_id):
+        self._request("DELETE", "tb_chat_documents", params=self._owner(
+            chat_id=f"eq.{uuid_string(chat_id)}", document_id=f"eq.{uuid_string(document_id)}"))
+
+    def rename_chat(self, chat_id, title):
+        return bool(self._request("PATCH", "tb_chats", params=self._owner(id=f"eq.{uuid_string(chat_id)}"),
+                                  data={"title": title}, prefer="return=representation"))
+
+    def delete_chat(self, chat_id):
+        return bool(self._request("DELETE", "tb_chats", params=self._owner(id=f"eq.{uuid_string(chat_id)}"),
+                                  prefer="return=representation"))
+
+    def analytics(self):
+        return self._request("POST", "rpc/tb_workspace_stats", data={})
+
+    def record_activity(self):
+        self._request("POST", "rpc/tb_record_activity", data={})

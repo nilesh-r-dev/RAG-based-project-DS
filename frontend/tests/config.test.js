@@ -22,7 +22,7 @@ test("authentication guidance preserves confirmation and rate limits",()=>{
   assert.match(authErrorMessage({code:"email_not_confirmed"}), /confirm your email/i);
   assert.match(authErrorMessage({message:"Email not confirmed"}), /confirm your email/);
   assert.match(authErrorMessage({status:429}), /wait a few minutes/i);
-  assert.equal(authErrorMessage({message:"Invalid login credentials"}), "Invalid login credentials");
+  assert.equal(authErrorMessage({message:"Invalid login credentials"}), "Incorrect email or password.");
 });
 
 test("email links only select allowed explicit verification modes",()=>{

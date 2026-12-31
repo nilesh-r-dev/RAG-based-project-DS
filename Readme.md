@@ -1,3 +1,15 @@
+# Teach Buddy Chat v4 — workspace upgrade
+
+- The deployed frontend uses a single navigation sidebar with Dashboard, Stored documents, Analytics, Hours spent, chat history, and Settings.
+- Attach PDFs, lecture JSON, or short videos (MP4/MOV/WebM/MPEG/AVI; 20 MB each, 40 MB total, up to 10 per upload). Videos are sent to the configured multimodal AI service for timestamped transcription, then text is chunked and embedded; temporary remote media is deleted on completion when possible. The original binary is not stored. Use short clips for reliable transcription and review cited timestamps.
+- Every chat has its own document associations. Old files remain in Stored documents and can be explicitly attached. Reuploading identical content reuses previously indexed vectors. Deleting a chat removes its turns and associations, not the stored documents.
+- Active study time is an estimate: one 30-second heartbeat while the page is visible and recently active, counted at most once per 25 seconds per account; tracking starts with v4. Charts use UTC.
+- For an existing cloud database, apply `database/workspace_v4.sql` after the v3 schema. For new deployments, apply both the original schema and v4 migration. Keep the existing 768-dimensional embedding model; changing models requires re-indexing.
+- Video transcription and AI answers depend on provider availability and quota. Mock tests validate the upload protocol and timestamp-to-vector path; live accuracy and latency vary by video and service.
+- Vercel and Render deploy the `teach-buddy-production` branch. The original main branch is intentionally unchanged.
+
+---
+
 # Teach Buddy Chat v3
 
 Personal study workspace: upload multiple PDFs or timestamped lecture transcripts, ask Gemini-powered questions, and inspect the cited source passages. The original video-to-transcript workflow remains supported.

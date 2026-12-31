@@ -111,3 +111,27 @@ def transcript_chunks(data, max_chunks):
         raise
     except (ValueError, TypeError, KeyError, OverflowError):
         raise InputError("Invalid transcript JSON. Use the original Whisper chunks format.") from None
+
+
+VIDEO_MIMES = {".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm",
+               ".mpeg": "video/mpeg", ".mpg": "video/mpeg", ".avi": "video/x-msvideo"}
+
+
+def video_chunks(records, filename, max_chunks):
+    """Validate ordered, timestamped segments before grouping and embedding."""
+    if not isinstance(records, list) or not records:
+        raise InputError("No readable speech or on-screen text was detected.")
+    converted = []
+    last = -1
+    for record in records:
+        try:
+            start, end = float(record["start"]), float(record["end"])
+            text = record["text"]
+            if not (math.isfinite(start) and math.isfinite(end) and 0 <= start <= end and start >= last and isinstance(text, str)):
+                raise ValueError()
+            last = start
+            if text.strip():
+                converted.append({"number": "1", "title": filename, "start": start, "end": end, "text": text})
+        except (KeyError, TypeError, ValueError, OverflowError):
+            raise InputError("The video transcript contains invalid timestamps. Try a shorter clip.") from None
+    return transcript_chunks(json.dumps({"chunks": converted}), max_chunks)
