@@ -83,7 +83,7 @@ function message(role, content, sources = []) {
   if (role === "assistant") {
     row.append(el("div", "avatar", "TB"));
     const body = el("div", "answer-body");
-    body.append(el("span", "answer-label", "Teach Buddy Chat"), el("div", "bubble", content));
+    body.append(el("span", "answer-label", "Teach Buddy Chat"), el("div", "bubble", String(content).replace(/^\s*(?:\*\*|#{1,6}\s*)?General explanation\s*[—–-]\s*not verified against attached materials(?:\*\*)?\s*$/gim, "").trim()));
     if (sources.length) {
       const container = el("div", "sources");
       container.append(el("h3", "", "Referenced study materials"));
@@ -92,7 +92,7 @@ function message(role, content, sources = []) {
         const location = source.kind === "pdf" ? "Page " + source.page :
           "Video " + source.video_number + " · " + time(source.start) + "–" + time(source.end);
         details.append(el("summary", "", "[" + source.id + "] " + (source.title || source.name) + " · " + location),
-          el("p", "", source.text));
+          el("p", "", source.translated_text || source.text));
         container.append(details);
       }
       body.append(container);

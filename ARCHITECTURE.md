@@ -139,3 +139,8 @@ Local development preserves SQLite, FTS5 BM25 and local web UI. Cloud mode uses 
 - tests/: mocked backend and frontend checks.
 
 Current scope: small study libraries, synchronous batch ingestion, single API instance, exact-vector queries and free-tier resource constraints. Consider shared quotas/rate limiting, stricter upload proxy limits, background workers, retained document storage with access controls, monitoring and larger-scale indexed vector search before broad public release.
+
+
+## v5.1 English and full-material summary path
+
+The generation instructions require English explanations for multilingual questions and source material. New media is translated during timestamped transcription, before embedding; old vectors and source text remain intact. Grounded generation may return ID-keyed translated source excerpts, validated against the actually cited IDs and displayed as English translations. Raw video is not persisted. Full-material summary requests use owner-filtered, chronological chunk reads (120 chunks / 100,000 text characters), with a clear partial-coverage statement if bounded. New output and prior chat context are cleaned of the obsolete general-answer banner. The existing per-chat attachment isolation is unchanged. Optional profile age and occupation use existing Supabase account metadata, avoiding a schema migration or disclosure to the model.

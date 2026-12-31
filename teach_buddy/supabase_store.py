@@ -157,6 +157,15 @@ class SupabaseStore:
             raise CloudError("Invalid retrieval result.")
         return result
 
+    def ordered_chunks(self, document_ids, limit=121):
+        """Fetch chronological text for summaries; user JWT and owner filter stay enforced."""
+        if not document_ids:
+            return []
+        ids = [uuid_string(d) for d in document_ids]
+        return self._rows("tb_chunks", self._owner(
+            select="document_id,position,text,page,video_number,title,start,end",
+            document_id="in.(" + ",".join(ids) + ")", order="document_id,position", limit=limit))
+
     def new_chat(self):
         result = self._request("POST", "tb_chats", params={"select": self.CHAT_FIELDS},
                                data={"user_id": self.user_id}, prefer="return=representation")

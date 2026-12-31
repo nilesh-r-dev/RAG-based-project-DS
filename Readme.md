@@ -116,3 +116,11 @@ Limits: 10 PDFs/JSON files per upload, 20 MiB each, 40 MiB total, 400 pages per 
 The default generation model (`gemini-3.5-flash-lite`) is configurable with GEMINI_MODEL; change it if your Gemini account has a different supported text-generation model. Gemini model access, free quotas and cost depend on your account. Opening another chat does not reset quota. Embedding model/dimensions must match stored vectors.
 
 This is a modest initial deployment, not an unlimited or fully stress-tested production service. It uses synchronous ingestion and exact-vector retrieval; large libraries can benefit from background jobs and approximate vector indexing. The API uses per-process provider request rate limits; stronger public deployments need shared abuse controls, storage quotas and monitoring. Public database access is scoped by RLS. Source prompts and validated citation IDs reduce but do not eliminate hallucinations. Check study answers against source materials and only upload data you are authorized to send to Gemini.
+
+
+## v5.1 — English study answers and profile
+
+- All new tutoring answers are requested in clear English, regardless of the question or source language. New video uploads are transcribed and translated into English in the same media-processing request, retaining timestamps, code and technical terms. Previously indexed foreign-language videos remain usable without re-uploading: new grounded responses may include a labeled English translation of a cited excerpt alongside the original stored text.
+- Auto mode answers unrelated/general questions without inventing source citations; Materials only remains grounded, and General skips retrieval. The old repeated general-explanation heading is removed from new responses and hidden when rendering prior messages.
+- Full-video/document summary requests read attached chunks in chronological order rather than top-k retrieval; the request covers up to 120 indexed chunks and 100,000 text characters and explicitly discloses partial coverage. This does not guarantee perfect transcription or retrieval. Incomplete model output is retried once with a compact-answer instruction.
+- Settings > Edit profile supports optional age and occupation, stored with the authenticated account's user metadata. These fields are not sent to the AI provider and are not required for use.

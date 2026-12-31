@@ -13,7 +13,7 @@ from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from teach_buddy.config import Settings
 from teach_buddy.database import Database
-from teach_buddy.gemini import Gemini, ProviderError
+from teach_buddy.gemini import Gemini, ProviderError, clean_answer, complete_answer
 from teach_buddy.ingest import InputError, pdf_chunks, split_text, transcript_chunks
 from teach_buddy.main import create_app
 from teach_buddy.rag import NO_EVIDENCE, RAG
@@ -236,7 +236,8 @@ class TeachBuddyTests(unittest.TestCase):
         self.assertTrue(self.fake.last_history)
         self.fake.invalid=True
         result=rag.ask(chat["id"],"Explain photosynthesis",mode="auto")
-        self.assertIn("not verified against attached materials",result["answer"])
+        self.assertNotIn("not verified against attached materials",result["answer"])
+        self.assertIn("Detailed general explanation",result["answer"])
         self.assertEqual(result["sources"],[])
         strict=rag.ask(chat["id"],"Explain photosynthesis",mode="materials")
         self.assertEqual(strict["answer"],NO_EVIDENCE)
@@ -255,6 +256,8 @@ class TeachBuddyTests(unittest.TestCase):
             calls.append(request.url.path)
             body=json.loads(request.content)
             self.assertEqual(body["contents"][0]["parts"][0]["inlineData"]["mimeType"],"video/mp4")
+            self.assertIn("translate",body["contents"][0]["parts"][1]["text"])
+            self.assertIn("English",body["contents"][0]["parts"][1]["text"])
             return httpx.Response(200,json={"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":json.dumps({"segments":[{"start":1,"end":2,"text":"Sorting."}]})}]}}]})
         provider=Gemini(self.settings,transport=httpx.MockTransport(handler))
         self.assertEqual(provider.transcribe_video(b"mock","video/mp4","video.mp4")[0]["text"],"Sorting.")
@@ -286,10 +289,65 @@ class TeachBuddyTests(unittest.TestCase):
         def handler(request):
             body=json.loads(request.content)
             self.assertIn("Teach Buddy Chat",body["systemInstruction"]["parts"][0]["text"])
+            self.assertIn("Always answer in clear English",body["systemInstruction"]["parts"][0]["text"])
             self.assertNotIn("evidence",json.loads(body["contents"][0]["parts"][0]["text"]))
             return httpx.Response(200,json={"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"## Explanation\nPython is a programming language."}]}}]})
         provider=Gemini(self.settings,transport=httpx.MockTransport(handler))
         self.assertIn("Python",provider.general_answer("What is Python?",[]))
+
+    def test_legacy_banner_removed_from_response_and_history(self):
+        banner = "**General explanation — not verified against attached materials**"
+        chat = self.db.new_chat()
+        self.db.save_turn(chat["id"], "Old question", banner + "\n\n" + banner + "\n\nOld answer", [])
+        self.fake.general_answer = lambda q,h: (self.assertNotIn(banner, h[-1]["text"]) or banner + "\n\nNew answer")
+        response = self.rag.ask(chat["id"], "What is a module?", mode="general")
+        self.assertEqual(response["answer"], "New answer")
+        self.assertEqual(clean_answer(banner+"\n"+banner+"\nReal answer"), "Real answer")
+
+    def test_video_summary_covers_final_segments_and_translated_sources(self):
+        chat = self.db.new_chat()
+        other = self.db.new_chat()
+        self.fake.transcribe_video = lambda *args: [{"start": i*100, "end": i*100+30,
+            "text": f"Segment {i}: स्ट्रिंग"} for i in range(12)]
+        video = self.rag.ingest("lesson.mp4", b"video-one", chat["id"])["document"]
+        self.rag.ingest("unrelated.pdf", pdf(["Photosynthesis uses sunlight."]), chat["id"])
+        self.rag.ingest("private.mp4", b"video-two", other["id"])
+        def answer(q,evidence,history):
+            self.assertEqual(len(evidence),12)
+            self.assertTrue(all(row["document_id"] == video["id"] for row in evidence))
+            self.assertEqual(evidence[-1]["start"],1100)
+            self.assertIn("chronological order",q)
+            return {"supported": True, "answer": "The first and final concepts [1] [12].",
+                    "citations": [1,12], "translations": [{"id":12,"text":"Segment 11: string"}, {"id":999,"text":"Invalid"}]}
+        self.fake.answer = answer
+        calls = self.fake.calls
+        result = self.rag.ask(chat["id"],"summerise all video")
+        self.assertEqual(self.fake.calls,calls)
+        self.assertEqual(result["sources"][-1]["translated_text"],"Segment 11: string")
+        self.assertIn("स्ट्रिंग",result["sources"][-1]["text"])
+        self.assertEqual(result["sources"][-1]["start"],1100)
+
+    def test_summary_coverage_limit_is_disclosed(self):
+        chat=self.db.new_chat()
+        self.fake.transcribe_video=lambda *args:[{"start":i*100,"end":i*100+20,"text":f"Segment {i}"} for i in range(125)]
+        self.rag.ingest("long.mp4",b"long",chat["id"])
+        result=self.rag.ask(chat["id"],"summarize the entire video")
+        self.assertEqual(len(self.fake.last_evidence),120)
+        self.assertIn("only the indexed segments",result["answer"])
+
+    def test_incomplete_output_retries_and_complete_markdown(self):
+        calls=[]
+        def handler(request):
+            body=json.loads(request.content)
+            calls.append(body)
+            content="### Short explanation\n```python\nprint('hello')" if len(calls)==1 else "### Explanation\n```python\nprint('hello')\n```"
+            return httpx.Response(200,json={"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":content}]}}]})
+        provider=Gemini(self.settings,transport=httpx.MockTransport(handler))
+        answer=provider.general_answer("Explain",[])
+        self.assertTrue(complete_answer(answer))
+        self.assertEqual(len(calls),2)
+        self.assertFalse(complete_answer("Strings can be created using `"))
+        self.assertTrue(complete_answer("Use `str()` to convert a number."))
 
     def test_gemini_http_protocol(self):
         calls = []

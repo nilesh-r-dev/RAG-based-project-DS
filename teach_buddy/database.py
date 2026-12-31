@@ -220,6 +220,14 @@ class Database:
             by_id = {r["id"]: dict(r) for r in rows}
             return [by_id[cid] for cid in ranked]
 
+    def ordered_chunks(self, document_ids, limit=121):
+        """Read attached material in document/segment order without loading vectors."""
+        scope, params = self._scope(document_ids)
+        with self.connect() as con:
+            return [dict(r) for r in con.execute(
+                ROW_SELECT + scope + " ORDER BY c.document_id,c.position LIMIT ?", [*params, limit]
+            )]
+
     def new_chat(self):
         chat_id = str(uuid.uuid4())
         with self.connect() as con:

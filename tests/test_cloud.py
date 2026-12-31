@@ -72,3 +72,15 @@ class CloudApiTests(unittest.TestCase):
             saved,duplicate=store.add_document("notes.pdf","pdf","0"*64,100,1,[],[Chunk("test",page=1)],[np.ones(768)],chat_id=chat)
             self.assertEqual(saved["id"],doc)
             self.assertFalse(duplicate)
+
+    def test_ordered_summary_chunks_use_owner_and_document_filters(self):
+        doc=str(uuid4())
+        def handler(request):
+            self.assertEqual(request.url.path,"/rest/v1/tb_chunks")
+            self.assertEqual(request.url.params["user_id"],"eq."+self.uid)
+            self.assertEqual(request.url.params["document_id"],"in.("+doc+")")
+            self.assertEqual(request.url.params["order"],"document_id,position")
+            self.assertNotIn("embedding",request.url.params["select"])
+            return httpx.Response(200,json=[{"document_id":doc,"position":0,"text":"First"}])
+        with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+            self.assertEqual(SupabaseStore(self.settings,client,"user-token",self.uid).ordered_chunks([doc])[0]["text"],"First")

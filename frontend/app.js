@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 import { readConfig, makeAuth, authErrorMessage, readAuthLink, emailVerification } from "./auth.js";
 import { resolveTheme, themeChoice } from "./theme.js";
-import { profileIdentity, preferredChat, sidebarWidth } from "./workspace.js";
+import { profileIdentity, preferredChat, sidebarWidth, profileDetails, profileUpdate, cleanAnswer } from "./workspace.js";
 const config = readConfig(import.meta.env);
 let incomingLink = readAuthLink(location.href);
 if (incomingLink) {
@@ -72,6 +72,9 @@ function openSettings() {
   if (state.busy) return;
   closeDrawers(); 
   $("display-name").value = profileIdentity(state.session?.user).name;
+  const details = profileDetails(state.session?.user);
+  $("profile-age").value = details.age;
+  $("profile-occupation").value = details.occupation;
   $("account-email").textContent = state.session?.user?.email || "";
   $("profile-status").textContent = ""; $("account-status").textContent = "";
   if (!$("settings-dialog").open) $("settings-dialog").showModal();
@@ -217,14 +220,15 @@ function inlineText(parent,text) {
 }
 function appendAnswer(body,text) {
   const answer=el("div","bubble formatted-answer");
-  const lines=String(text).split(/\r?\n/);
+  const lines=cleanAnswer(text).split(/\r?\n/);
   let code=null, list=null, ordered=false;
   for(const line of lines){
-    if(line.startsWith("```")){
+    if(/^\s*```/.test(line)){
       if(code){answer.append(code);code=null;}else{code=el("pre","answer-code");code.append(el("code"));}list=null;continue;
     }
     if(code){code.firstChild.textContent+=line+"\n";continue;}
     if(!line.trim()){list=null;continue;}
+    if(/^\s*[-*_]{3,}\s*$/.test(line)){list=null;answer.append(el("hr"));continue;}
     const head=line.match(/^#{1,6}\s+(.+)$/), bullet=line.match(/^\s*([-*]|\d+[.)])\s+(.+)$/);
     if(head){list=null;const h=el("h3");inlineText(h,head[1]);answer.append(h);continue;}
     if(bullet){const numeric=/^\d/.test(bullet[1]);if(!list||ordered!==numeric){ordered=numeric;list=el(numeric?"ol":"ul");answer.append(list);}const li=el("li");inlineText(li,bullet[2]);list.append(li);continue;}
@@ -247,7 +251,10 @@ function message(role, content, sources = [], pending = false) {
       for (const source of sources) {
         const detail = el("details","source-item");
         const location = source.kind === "pdf" ? "Page " + source.page : formatTime(source.start) + "–" + formatTime(source.end);
-        detail.append(el("summary","", "[" + source.id + "] " + (source.title || source.name) + " · " + location),el("p","",source.text));
+        detail.append(el("summary","", "[" + source.id + "] " + (source.title || source.name) + " · " + location));
+        if (typeof source.translated_text === "string" && source.translated_text.trim()) {
+          detail.append(el("p","translation-label","English translation (excerpt)"),el("p","",source.translated_text));
+        } else detail.append(el("p","",source.text));
         sourceList.append(detail);
       }
       body.append(sourceList);
@@ -620,8 +627,22 @@ for (const e of ["dragenter","dragover"]) $("drop-zone").addEventListener(e,even
 for (const e of ["dragleave","drop"]) $("drop-zone").addEventListener(e,event=>{event.preventDefault();$("drop-zone").classList.remove("dragging")});
 $("drop-zone").addEventListener("drop",e=>uploadFiles(Array.from(e.dataTransfer.files)));
 $("profile-form").onsubmit=async e=>{
-  e.preventDefault();const name=$("display-name").value.trim();if(!name||!auth)return;const epoch=state.epoch;
-  try{const {data,error:failure}=await auth.auth.updateUser({data:{full_name:name}});if(failure)throw failure;if(epoch!==state.epoch)return;state.session.user=data.user;updateProfile(data.user);$("profile-status").textContent="Profile saved.";}catch(e){$("profile-status").textContent=authErrorMessage(e);}
+  e.preventDefault();if(!auth||!state.session)return;
+  const epoch=state.epoch, save=$("save-profile");
+  let fields;
+  try { fields=profileUpdate($("display-name").value,$("profile-age").value,$("profile-occupation").value); }
+  catch(e){$("profile-status").textContent=e.message;return;}
+  save.disabled=true;
+  $("profile-status").textContent="Saving profile…";
+  try {
+    const {data,error:failure}=await auth.auth.updateUser({data:fields});
+    if(failure)throw failure;
+    if(epoch!==state.epoch||!state.session)return;
+    state.session.user=data.user;updateProfile(data.user);
+    $("profile-status").textContent="Profile saved.";
+  } catch(e){if(epoch===state.epoch)$("profile-status").textContent=authErrorMessage(e);}
+  finally{save.disabled=false;}
+
 };
 $("account-reset").onclick=async()=>{
   if(!auth||!state.session?.user?.email)return;

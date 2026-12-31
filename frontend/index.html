@@ -114,7 +114,14 @@
     <h2>Workspace settings</h2>
     <p>Manage your account and appearance.</p>
     <div class="settings-section"><h3>Edit profile</h3>
-      <form id="profile-form"><label for="display-name">Display name</label><input id="display-name" maxlength="80" required><button class="primary" type="submit">Save profile</button></form>
+      <form id="profile-form">
+        <label for="display-name">Display name</label><input id="display-name" maxlength="80" autocomplete="name" required>
+        <div class="profile-fields">
+          <div><label for="profile-age">Age <span class="optional">(optional)</span></label><input id="profile-age" type="number" min="1" max="120" step="1" inputmode="numeric" placeholder="Your age"></div>
+          <div><label for="profile-occupation">Occupation <span class="optional">(optional)</span></label><select id="profile-occupation"><option value="">Not specified</option><option>Student</option><option>Teacher</option><option>Researcher</option><option>Professional</option><option>Other</option></select></div>
+        </div>
+        <button class="primary" id="save-profile" type="submit">Save profile</button>
+      </form>
       <div id="profile-status" class="profile-status" role="status"></div>
     </div>
     <div class="settings-section"><h3>Login &amp; account</h3><p id="account-email"></p><button id="account-reset" type="button" class="secondary">Send password reset email</button><div id="account-status" role="status"></div></div>
