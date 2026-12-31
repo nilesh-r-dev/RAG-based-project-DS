@@ -180,7 +180,7 @@ class Database:
             return " WHERE 0", []
         return " WHERE c.document_id IN (" + ",".join("?" for _ in document_ids) + ")", document_ids
 
-    def retrieve(self, question, query_vector, document_ids=None):
+    def retrieve(self, question, query_vector, document_ids=None, *, deadline=None):
         """Exact cosine retrieval + BM25 keyword matches + reciprocal rank fusion."""
         query = np.asarray(query_vector, dtype=np.float32)
         if query.shape != (self.settings.dimensions,) or not np.isfinite(query).all():

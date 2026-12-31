@@ -25,6 +25,7 @@ class Settings:
     supabase_key: str = ""
     frontend_origins: tuple[str, ...] = ()
     max_request_bytes: int = 42 * 1024 * 1024
+    agentic_enabled: bool = True
 
     @classmethod
     def from_env(cls):
@@ -37,6 +38,7 @@ class Settings:
             dimensions=int(os.getenv("EMBEDDING_DIMENSIONS", "768")),
             database=path if path.is_absolute() else ROOT / path,
             top_k=int(os.getenv("RAG_TOP_K", "8")),
+            agentic_enabled=os.getenv("TEACH_BUDDY_AGENTIC", "true").strip().lower() not in ("0", "false", "no"),
             min_similarity=float(os.getenv("RAG_MIN_SIMILARITY", "0.35")),
             mode=os.getenv("TEACH_BUDDY_MODE", "local").strip().lower(),
             supabase_url=os.getenv("SUPABASE_URL", "").strip().rstrip("/"),

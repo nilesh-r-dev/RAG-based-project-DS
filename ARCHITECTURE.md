@@ -1,3 +1,45 @@
+# v6.0: bounded Agentic Hybrid RAG
+
+The semantic question-answer path now runs a model-directed agent with read-only tools, rather than a fixed single retrieval pass. Gemini returns structured actions, not private reasoning. A Python orchestrator validates and executes them.
+
+```mermaid
+flowchart TD
+    Q[Student question + chat context] --> G{Deterministic access and intent guards}
+    G -->|General or no materials| T[General tutor]
+    G -->|Exact page or full summary| X[Existing exact page / chronological route]
+    G -->|Attached-material question| P[Model planner]
+    P -->|Unrelated and permitted| T
+    P -->|Original query + focused subqueries| H[Batch query embeddings]
+    H --> R[Owner and chat scoped hybrid search]
+    R --> F[Fuse, deduplicate and bound evidence]
+    F --> A[Model evidence reviewer]
+    A -->|Request new search| B{Search budget left?}
+    B -->|Yes| H
+    B -->|No| N[Explain source limitation]
+    A -->|Draft with citations| C[Backend citation and completeness checks]
+    C -->|Valid draft| V[Independent model grounding check]
+    V -->|Accept| S[Save final answer and sources]
+    V -->|Revise or search| B
+    C -->|Invalid draft| A
+    A -->|Insufficient| N
+    A -->|Unrelated and permitted| T
+    X --> S
+    T --> S
+    N --> S
+```
+
+- **Planner:** chooses direct general tutoring only when Auto permits it and the request is not source-dependent, or plans one/two focused search queries for a single or multi-part question. The original query is retained.
+- **Tools:** authenticated hybrid retrieval only, using the already verified user's JWT and immutable selected chat-document IDs. The agent cannot select arbitrary document IDs, access external sites, issue SQL, execute code, or mutate data. Search results are filtered again by the orchestrator.
+- **Evidence reviewer:** receives actual retrieval observations, chooses to answer, request a new search, abstain, or use general tutoring if permitted. Across separate queries, evidence is deduplicated and fused by reciprocal ranks.
+- **Verification:** citation IDs and Markdown completeness are checked in Python, then a separate Gemini call checks the cited claims and translations against the underlying passages. Rejected drafts may be repaired or trigger a second search. No rejected draft is stored as a grounded answer. This is probabilistic model verification, not a proof of correctness.
+- **Budgets:** maximum two retrieval rounds, five distinct search queries, two evidence-review passes, two grounding-check calls; a 120-second cooperative agent deadline, individual HTTP timeouts, no automatic network retries within agent tool calls, 16 evidence chunks and 40,000 evidence characters. Query embeddings within a round share one batch request. General chats and protected page/summary paths do not pay the agent's extra planning cost.
+- **Observability:** semantic agent responses expose a non-sensitive `processing` object with actual search/query/review counts, verification state and outcome. `/api/health` reports the configured strategy. No prompts, search strings, intermediate drafts or private reasoning are exposed in the client response, or logged. Final messages and cited passages use the existing persistence mechanism.
+- **Rollback:** set `TEACH_BUDDY_AGENTIC=false` on the backend to use the previous hybrid retrieval route. No database migration, re-embedding, auth changes or extra provider keys are required.
+
+The tests exercise model-directed second searches, verifier-triggered repair, invalid citations, bounded loops, source-only and general mode, scope isolation, quota propagation, preserved exact-page/full-summary paths, and a simulated Gemini REST + FastAPI end-to-end run. Live model correctness varies; free-tier quotas and network latency can limit responses.
+
+---
+
 # v5: durable conversation and answer routing
 
 ```mermaid

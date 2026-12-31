@@ -626,7 +626,7 @@ async function ask(event) {
     if (!state.active) await createChat();
     $("question").value = "";
     userRow = message("user", question);
-    pending = message("assistant", mode==="general"||!state.attached.length?"Preparing your explanation…":"Reviewing your study materials…",[],true);
+    pending = message("assistant", mode==="general"||!state.attached.length?"Preparing your explanation…":"Searching and checking your study materials…",[],true);
     const result = await api("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({chat_id:state.active,question,mode})});
     if (typeof result.answer !== "string" || !Array.isArray(result.sources)) throw new Error("Teach Buddy returned an invalid answer. Please retry.");

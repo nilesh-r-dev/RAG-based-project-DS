@@ -1,5 +1,6 @@
 """User-scoped Supabase Data API storage. No secret/service-role key is required."""
 import re
+from time import monotonic
 from dataclasses import asdict
 from uuid import UUID
 
@@ -61,13 +62,18 @@ class SupabaseStore:
         self.user_id = uuid_string(user_id)
         self.base = settings.supabase_url + "/rest/v1/"
 
-    def _request(self, method, path, *, params=None, data=None, prefer=None):
+    def _request(self, method, path, *, params=None, data=None, prefer=None, deadline=None):
         request_headers = {**self._headers}
         if prefer:
             request_headers["Prefer"] = prefer
         kwargs = {"headers": request_headers, "params": params}
         if data is not None:
             kwargs["json"] = data
+        if deadline is not None:
+            remaining = min(15, deadline - monotonic())
+            if remaining < 1:
+                raise CloudError("Study search timed out. Try a narrower question.")
+            kwargs["timeout"] = httpx.Timeout(remaining, connect=min(5, remaining))
         try:
             response = self.client.request(method, self.base + path, **kwargs)
         except httpx.HTTPError:
@@ -144,7 +150,7 @@ class SupabaseStore:
             params=self._owner(id=f"eq.{uuid_string(document_id)}", select="id"), prefer="return=representation")
         return bool(result)
 
-    def retrieve(self, question, query_vector, document_ids=None):
+    def retrieve(self, question, query_vector, document_ids=None, *, deadline=None):
         terms = list(dict.fromkeys(w for w in re.findall(r"[^\W_]+", question.lower())
                                    if w not in STOPWORDS and len(w)>1))[:20]
         result = self._request("POST", "rpc/tb_retrieve", data={
@@ -152,7 +158,7 @@ class SupabaseStore:
             "p_keyword_query": " OR ".join(terms),
             "p_document_ids": None if document_ids is None else [uuid_string(d) for d in document_ids],
             "p_top_k": self.settings.top_k, "p_min_similarity": self.settings.min_similarity,
-        })
+        }, deadline=deadline)
         if not isinstance(result, list):
             raise CloudError("Invalid retrieval result.")
         return result

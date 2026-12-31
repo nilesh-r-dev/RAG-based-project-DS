@@ -4,6 +4,7 @@ import re
 from pathlib import PurePosixPath
 
 from .gemini import SummaryFormatError, clean_answer
+from .agentic import StudyAgent, supports_agent
 from .query_intent import page_reference, followup_question, identity_question, mentioned_documents
 from .ingest import InputError, pdf_chunks, transcript_chunks, VIDEO_MIMES, video_chunks
 
@@ -56,11 +57,14 @@ class RAG:
         doc, duplicate = self.db.add_document(name, kind, digest, len(data), pages, skipped, chunks, vectors, chat_id=chat_id)
         return {"document": doc, "duplicate": duplicate}
 
-    def _finish(self, chat_id, question, answer, sources=None):
+    def _finish(self, chat_id, question, answer, sources=None, processing=None):
         answer = clean_answer(answer) or NO_EVIDENCE
         sources = sources or []
         self.db.save_turn(chat_id, question, answer, sources)
-        return {"answer": answer, "sources": sources}
+        result = {"answer": answer, "sources": sources}
+        if processing is not None:
+            result["processing"] = processing
+        return result
 
     @staticmethod
     def _bounded_rows(rows, attached):
@@ -230,6 +234,17 @@ class RAG:
             if mode == "materials" or source_request:
                 return self._finish(chat_id, question, "No study materials are attached to this conversation. You can attach an existing file from Stored documents without uploading it again.")
             return self._finish(chat_id, question, self.provider.general_answer(question, history))
+
+        # Exact locations and full-document summaries stay on their safe,
+        # deterministic routes. Other attached-material questions now use the
+        # model-directed planner/retriever/reviewer loop.
+        if (self.settings.agentic_enabled and supports_agent(self.provider)
+                and not pages and not summary):
+            query = previous[:500] + "\nFollow-up: " + question if followup else question
+            agent = StudyAgent(self.provider, self.db, selected, attached, self._cited_sources)
+            answer, sources, processing = agent.run(
+                question, history, query, allow_general=(mode == "auto" and not source_request))
+            return self._finish(chat_id, question, answer, sources, processing)
 
         partial, unavailable = False, ""
         model_question = question
