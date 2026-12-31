@@ -77,7 +77,7 @@ def create_app(settings=None, provider=None, *, cloud_transport=None):
             if client:
                 client.close()
 
-    app = FastAPI(title="Teach Buddy Chat", version="5.3.0", lifespan=lifespan)
+    app = FastAPI(title="Teach Buddy Chat", version="5.3.1", lifespan=lifespan)
     if settings.frontend_origins:
         app.add_middleware(CORSMiddleware, allow_origins=list(settings.frontend_origins),
                            allow_credentials=False, allow_methods=["GET","POST","PATCH","DELETE","OPTIONS"],
@@ -92,7 +92,14 @@ def create_app(settings=None, provider=None, *, cloud_transport=None):
                     return JSONResponse(status_code=413, content={"detail":"Total request exceeds 40 MB of study files."})
             except ValueError:
                 return JSONResponse(status_code=400,content={"detail":"Invalid Content-Length."})
-        return await call_next(request)
+        response = await call_next(request)
+        if request.url.path.startswith("/api/") and request.url.path != "/api/health":
+            # Private responses must not be reused from browser/CDN caches,
+            # including when the same browser later signs in as another user.
+            response.headers["Cache-Control"] = "private, no-store, max-age=0"
+            response.headers["Pragma"] = "no-cache"
+            response.headers.add_vary_header("Authorization")
+        return response
 
     def get_database(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
         if not cloud:
@@ -121,7 +128,7 @@ def create_app(settings=None, provider=None, *, cloud_transport=None):
 
     @app.get("/api/health")
     def health():
-        return {"status": "ok", "version": "5.3.0", "ai_ready": bool(settings.api_key), "gemini_configured": bool(settings.api_key), "model": settings.model,
+        return {"status": "ok", "version": "5.3.1", "ai_ready": bool(settings.api_key), "gemini_configured": bool(settings.api_key), "model": settings.model,
                 "embedding_model": settings.embedding_model, "database": "Supabase PostgreSQL" if cloud else "SQLite",
                 "auth_required": cloud}
 

@@ -47,6 +47,19 @@ class CloudApiTests(unittest.TestCase):
             self.assertNotIn("access-control-allow-origin",client.options("/api/documents",headers=headers).headers)
 
 
+    def test_private_api_is_not_cacheable_and_rejects_anonymous_requests(self):
+        with TestClient(create_app(self.settings,cloud_transport=self.transport)) as client:
+            for path in ("/api/chats", "/api/documents", "/api/analytics", "/api/chats/" + str(uuid4()) + "/messages"):
+                result = client.get(path)
+                self.assertEqual(result.status_code, 401)
+                self.assertIn("no-store", result.headers["Cache-Control"])
+                self.assertIn("Authorization", result.headers["Vary"])
+            self.assertEqual(len(self.requests), 0)
+            result = client.get("/api/chats", headers={"Authorization":"Bearer user-token"})
+            self.assertEqual(result.status_code, 200)
+            self.assertIn("private", result.headers["Cache-Control"])
+            self.assertIn("no-store", result.headers["Cache-Control"])
+
     def test_owner_scoped_attachment_reload_and_atomic_ingestion(self):
         from teach_buddy.ingest import Chunk
         import json

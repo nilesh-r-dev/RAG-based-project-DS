@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 import { readConfig, makeAuth, authErrorMessage, readAuthLink, emailVerification } from "./auth.js";
 import { resolveTheme, themeChoice, defaultTheme, readThemePreference, saveThemePreference } from "./theme.js";
-import { profileIdentity, preferredChat, sidebarWidth, profileDetails, profileUpdate, cleanAnswer } from "./workspace.js";
+import { profileIdentity, preferredChat, sidebarWidth, profileDetails, profileUpdate, cleanAnswer, studyActions, studyPrompt } from "./workspace.js";
 const config = readConfig(import.meta.env);
 let incomingLink = readAuthLink(location.href);
 if (incomingLink) {
@@ -12,7 +12,7 @@ if (incomingLink) {
   for (const key of ["error", "error_code", "error_description"]) cleaned.searchParams.delete(key);
   history.replaceState(null, "", cleaned.pathname + cleaned.search);
 }
-const auth = makeAuth(config);
+let auth = null;
 const state = { base: config.apiURL, session: null, epoch: 0, online: false, ready: false, documents: [], attached: [], stats: null, view: "chat", selected: new Set(), chats: [], active: null, busy: false };
 let authMode = "login", authWorking = false, emailCooldownUntil = 0;
 const el = (tag, className, text) => {
@@ -31,7 +31,7 @@ async function api(path, options = {}, base = state.base, timeout = 180000) {
   }
   let response;
   try {
-    response = await fetch(base + path, { ...options, headers, credentials: "omit", redirect: "error", signal: AbortSignal.timeout(timeout) });
+    response = await fetch(base + path, { ...options, headers, credentials: "omit", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(timeout) });
   } catch (err) {
     if (err.name === "TimeoutError" || err.name === "AbortError") throw new Error("Teach Buddy did not respond in time. Please retry.");
     throw new Error("Cannot reach the study service right now. Please retry.");
@@ -39,6 +39,15 @@ async function api(path, options = {}, base = state.base, timeout = 180000) {
   let body;
   try { body = await response.json(); } catch (_) { throw new Error("The server did not return a valid Teach Buddy API response."); }
   if (epoch !== state.epoch) throw new Error("Your account session changed.");
+  if (response.status === 401 && path !== "/api/health") {
+    // Fail closed if the server rejects the access token. Old content and
+    // dialogs disappear immediately, even if the auth provider is unavailable.
+    applySession(null);
+    authBusy(true);
+    try { await auth?.auth.signOut({scope:"local"}); } catch (_) {}
+    finally { authBusy(false); authNotice("Your session expired. Please sign in again."); }
+    throw new Error("Your session expired. Please sign in again.");
+  }
   if (!response.ok) throw new Error(typeof body.detail === "string" ? cleanMessage(body.detail) : "The request failed (" + response.status + ").");
   return body;
 }
@@ -54,7 +63,7 @@ function setBusy(value) {
   const selectors = "#new-chat,#send,#drop-zone,#files,#attach,#chat-list button,.stored-row button,#open-settings,#answer-mode,#sign-out,#settings-signout";
   for (const control of document.querySelectorAll(selectors)) control.disabled = value;
   $("send").querySelector("span").textContent = value ? "Working…" : "Send";
-  for(const control of document.querySelectorAll(".chat-tool,.remove-attachment,[data-view]"))control.disabled=value;
+  for(const control of document.querySelectorAll(".chat-tool,.remove-attachment,[data-view],[data-study-action]"))control.disabled=value;
   if(!value){renderChats();renderDocuments();}
 }
 function closeDrawers() {
@@ -69,7 +78,7 @@ function showDrawer(id) {
   $("overlay").hidden = !drawer;
 }
 function openSettings() {
-  if (state.busy) return;
+  if (state.busy || !state.session) return;
   closeDrawers(); 
   $("display-name").value = profileIdentity(state.session?.user).name;
   const details = profileDetails(state.session?.user);
@@ -299,7 +308,24 @@ async function newChat() {
   catch(e) { if (epoch === state.epoch) error(e.message); }
   finally { if (epoch === state.epoch) { setBusy(false); updateSelection(); } }
 }
+function setWorkspaceAccess(allowed) {
+  document.body.classList.toggle("auth-gated", !allowed);
+  for (const id of ["sidebar","private-workspace"]) {
+    $(id).hidden = !allowed;
+    $(id).inert = !allowed;
+  }
+  $("auth-screen").hidden = allowed;
+}
 function resetWorkspace() {
+  // Clear previously rendered private fields and any open modal as well.
+  for (const id of ["settings-dialog","study-shortcut-dialog"]) if ($(id).open) $(id).close();
+  for (const id of ["question","files","display-name","profile-age","profile-occupation","study-topic"]) $(id).value = "";
+  for (const id of ["page-content","account-email","account-status","profile-status","upload-status"]) $(id).replaceChildren();
+  $("answer-mode").value = "auto";
+  $("auth-email").value = "";
+  $("study-topic").setCustomValidity("");
+  updateProfile({});
+  closeDrawers();
   state.documents = []; state.attached=[]; state.stats=null; state.selected = new Set(); state.chats = []; state.active = null; showView("chat");
   renderDocuments(); renderChats(); clearChat(); $("upload-status").hidden = true;
 }
@@ -389,24 +415,26 @@ function maySendEmail() {
 }
 function markEmailSent() { emailCooldownUntil = Date.now() + 60000; }
 function applySession(session, recovery = false) {
-  if (recovery) {
+  if (session?.user?.is_anonymous || (session && !session.user?.id)) session = null;
+  if (recovery && session) {
+    setWorkspaceAccess(false);
     if (authMode === "recovery" && state.session?.user?.id === session?.user?.id) { state.session = session; return; }
     state.session = session; state.epoch++; state.online = false; state.ready = false;
     resetWorkspace(); setBusy(false);  displayAuthMode("recovery");
-    document.body.classList.add("auth-gated"); $("auth-screen").hidden = false; return;
+    return;
   }
   const prior = state.session?.user?.id;
   state.session = session;
   if (session && prior === session.user.id && authMode !== "recovery" && !document.body.classList.contains("auth-gated")) { updateProfile(session.user); return; }
+  setWorkspaceAccess(false);
   state.epoch++; state.online = false; state.ready = false;
   resetWorkspace(); $("question").value = ""; $("files").value = ""; error(""); setBusy(false);  closeDrawers();
   if ($("settings-dialog").open) $("settings-dialog").close();
-  document.body.classList.toggle("auth-gated", !session);
-  $("auth-screen").hidden = Boolean(session);
   if (!session) { displayAuthMode("login"); return; }
   lastActivity=Date.now();activeSince=Date.now();
   authMode = "login"; $("auth-password").value = "";
   updateProfile(session.user);
+  setWorkspaceAccess(true);
   connectToBackend();
 }
 $("auth-form").addEventListener("submit", async e=>{
@@ -496,32 +524,47 @@ async function signOut() {
 }
 $("sign-out").addEventListener("click", signOut);
 $("settings-signout").addEventListener("click", signOut);
-displayAuthMode(incomingLink && incomingLink.kind !== "error" ? incomingLink.kind : "login");
-if (!auth) { authNotice(config.issue); authBusy(false); }
-else {
+async function initializeAuthentication() {
+  setWorkspaceAccess(false);
+  displayAuthMode(incomingLink && incomingLink.kind !== "error" ? incomingLink.kind : "login");
   authBusy(true);
+  try { auth = await makeAuth(config); } catch (_) { authNotice("Could not initialize sign-in. Reload and try again."); return; }
+  if (!auth) { authNotice(config.issue); authBusy(false); return; }
   auth.auth.onAuthStateChange((event, session)=>{
-    // Defer UI/session transitions outside the Supabase auth lock.
-    setTimeout(()=>{
+    // Defer UI transitions and network calls outside the auth client's lock.
+    setTimeout(async ()=>{
       if (event === "INITIAL_SESSION") {
+        const epoch = state.epoch;
         if (incomingLink && incomingLink.kind !== "error") {
           displayAuthMode(incomingLink.kind);
         } else {
           const issue = incomingLink?.message; incomingLink = null;
-          applySession(session);
-          if (issue && !session) authNotice(issue);
+          // Do not trust a user record read from client-side storage alone.
+          // Validate the tab's access token before showing the private UI.
+          let verified = null;
+          if (session?.access_token) {
+            try {
+              const {data, error:failure} = await auth.auth.getUser(session.access_token);
+              if (!failure && data.user?.id === session.user?.id && !data.user.is_anonymous)
+                verified = {...session,user:data.user};
+            } catch (_) {}
+          }
+          if (epoch !== state.epoch) { authBusy(false); return; }
+          applySession(verified);
+          if (issue && !verified) authNotice(issue);
+          else if (session && !verified) authNotice("Could not verify your session. Please sign in again.");
         }
         authBusy(false); return;
       }
-      // Explicit link/code verification and sign-in handlers apply their own
-      // sessions. An initial background refresh must not replace those screens.
       if (event === "SIGNED_OUT") { incomingLink = null; applySession(null); authBusy(false); return; }
       if (authWorking || incomingLink) return;
+      // Background notifications cannot authenticate a signed-out workspace
+      // or replace its account. Only explicit sign-in/verification or the
+      // verified initial session can open it.
+      if (!state.session || state.session.user.id !== session?.user?.id) return;
       if (event === "PASSWORD_RECOVERY") applySession(session, true);
-      else if (authMode === "recovery" && session) state.session = session;
-      else if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED") {
-        if (session) applySession(session);
-      }
+      else if (authMode === "recovery") state.session = session;
+      else if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED") applySession(session);
     },0);
   });
 }
@@ -570,7 +613,7 @@ async function removeDocument(doc) {
 }
 async function ask(event) {
   event.preventDefault();
-  if (state.busy) return;
+  if (state.busy || !state.session || document.body.classList.contains("auth-gated")) return;
   const question = $("question").value.trim();
   if (!question) return;
   if (!state.online) { await connectToBackend(); if(!state.online)return; }
@@ -661,5 +704,35 @@ setInterval(async()=>{
 },30000);
 $("question-form").addEventListener("submit",ask);
 $("question").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("question-form").requestSubmit()}});
-for (const button of document.querySelectorAll("[data-prompt]")) button.addEventListener("click",()=>{$("question").value=button.dataset.prompt;$("question").focus()});
+let selectedStudyAction = null;
+const shortcutDialog = $("study-shortcut-dialog");
+for (const button of document.querySelectorAll("[data-study-action]")) button.addEventListener("click",()=>{
+  if (state.busy || !state.session || document.body.classList.contains("auth-gated")) return;
+  const key = button.dataset.studyAction, action = studyActions[key];
+  if (!action) return;
+  selectedStudyAction = {key,epoch:state.epoch,chat:state.active};
+  $("study-shortcut-title").textContent = action.title;
+  $("study-topic-label").textContent = action.label;
+  $("study-topic").placeholder = action.example;
+  $("study-topic").value = "";
+  $("study-shortcut-hint").textContent = state.attached.length
+    ? "Choose a topic. Your current answer mode controls whether attached study materials are used."
+    : "Choose a topic first so Teach Buddy knows exactly what to answer.";
+  shortcutDialog.showModal();
+  $("study-topic").focus();
+});
+for (const id of ["close-study-shortcut","cancel-study-shortcut"]) $(id).onclick=()=>shortcutDialog.close();
+shortcutDialog.addEventListener("close",()=>{selectedStudyAction=null;$("study-topic").value=""});
+$("study-shortcut-form").addEventListener("submit",event=>{
+  event.preventDefault();
+  if (!selectedStudyAction || !state.session || state.busy || selectedStudyAction.epoch!==state.epoch || selectedStudyAction.chat!==state.active) return;
+  const input = $("study-topic");
+  const prompt = studyPrompt(selectedStudyAction.key,input.value);
+  if (!prompt) {input.setCustomValidity("Enter a topic to continue.");input.reportValidity();return;}
+  shortcutDialog.close();
+  $("question").value=prompt;
+  $("question-form").requestSubmit();
+});
+$("study-topic").addEventListener("input",event=>event.target.setCustomValidity(""));
 renderDocuments();renderChats();
+initializeAuthentication();

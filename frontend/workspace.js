@@ -39,3 +39,17 @@ export function profileUpdate(name, age, occupation) {
 export function cleanAnswer(text) {
   return String(text || "").replace(/^\s*(?:\*\*|#{1,6}\s*)?General explanation\s*[—–-]\s*not verified against attached materials(?:\*\*)?\s*$/gim, "").trim();
 }
+
+// Quick actions need a real topic or an intentionally selected material scope.
+export const studyActions = {
+  explain: {title:"Explain a concept", label:"Which concept?", example:"e.g. Python recursion", task:"Explain {topic} in clear, simple English. Include a practical example, key steps, and a short recap."},
+  notes: {title:"Make revision notes", label:"Which topic or subject?", example:"e.g. Operating system scheduling", task:"Create exam revision notes on {topic} in English. Include definitions, key points, examples, and a quick revision checklist."},
+  compare: {title:"Compare concepts", label:"Which concepts?", example:"e.g. for loops vs while loops", task:"Compare {topic} in English. Explain the differences in a table, give practical examples, and explain when to use each concept. If only one concept is given, ask which other concept to compare."},
+  quiz: {title:"Test my knowledge", label:"Which topic?", example:"e.g. Database normalization", task:"Create a practice quiz about {topic} in English. Include five questions of mixed difficulty, followed by a separate answer key with brief explanations."}
+};
+export function studyPrompt(action, topic) {
+  const item = Object.hasOwn(studyActions, action) ? studyActions[action] : null;
+  const clean = String(topic || "").trim();
+  if (!item || !clean || clean.length > 300) return null;
+  return item.task.replace("{topic}", () => clean);
+}

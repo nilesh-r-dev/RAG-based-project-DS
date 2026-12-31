@@ -16,10 +16,64 @@ export function readConfig(env) {
   try { apiURL = trustedOrigin(env.VITE_API_URL || "", Boolean(env.DEV)); } catch (_) {}
   return { authURL, apiURL, key, issue, google: env.VITE_ENABLE_GOOGLE_AUTH === "true" };
 }
-export function makeAuth(config) {
+// Each tab has its own SDK storage key AND storage area. Changing storage
+// alone would still allow the SDK's BroadcastChannel to share sign-in events.
+const TAB_MARKER = "teach-buddy-auth-tab-v2";
+const tabKey = id => "teach-buddy-auth-v2-" + id;
+function memoryStorage() {
+  const map = new Map();
+  return { getItem: k => map.get(k) ?? null, setItem: (k,v) => map.set(k,v), removeItem: k => map.delete(k) };
+}
+function clearLegacyAuth(storage, url) {
+  // Only remove this project's previous default authentication keys.
+  try {
+    const prefix = "sb-" + new URL(url).hostname.split(".")[0] + "-auth-token";
+    const keys = Array.from({length: storage.length}, (_, i) => storage.key(i));
+    for (const key of keys) {
+      if (key === prefix || key?.startsWith(prefix + "-")) storage.removeItem(key);
+    }
+  } catch (_) {}
+}
+async function claimTab(locks, id) {
+  if (!locks?.request) return true;
+  // A duplicated tab can inherit sessionStorage. When Web Locks is supported,
+  // the original document owns this lock, so the copy must use a fresh key.
+  return new Promise(resolve => {
+    try {
+      locks.request("teach-buddy-tab:" + id, {ifAvailable:true}, lock => {
+        resolve(Boolean(lock));
+        if (lock) return new Promise(() => {}); // Held until this document unloads.
+      }).catch(() => resolve(true));
+    } catch (_) { resolve(true); }
+  });
+}
+export async function tabAuthOptions(authURL, {session, legacy, locks, newId = () => crypto.randomUUID()} = {}) {
+  clearLegacyAuth(legacy, authURL);
+  let storage = session || memoryStorage(), id;
+  try {
+    id = storage.getItem(TAB_MARKER);
+    if (!id || !/^[a-zA-Z0-9-]{16,80}$/.test(id)) id = newId();
+    if (!await claimTab(locks, id)) {
+      const copied = tabKey(id);
+      // These are copies in the new tab, not the original tab's credentials.
+      for (const key of Array.from({length: storage.length}, (_, i) => storage.key(i))) {
+        if (key === copied || key?.startsWith(copied + "-")) storage.removeItem(key);
+      }
+      id = newId();
+      await claimTab(locks, id);
+    }
+    storage.setItem(TAB_MARKER, id);
+  } catch (_) { storage = memoryStorage(); id = newId(); }
+  return {storage, storageKey: tabKey(id), persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: "pkce"};
+}
+export async function makeAuth(config) {
   if (config.issue) return null;
+  let session, legacy, locks;
+  try { session = globalThis.sessionStorage; } catch (_) {}
+  try { legacy = globalThis.localStorage; } catch (_) {}
+  try { locks = globalThis.navigator?.locks; } catch (_) {}
   return createClient(config.authURL, config.key, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: "pkce" }
+    auth: await tabAuthOptions(config.authURL, {session, legacy, locks})
   });
 }
 

@@ -40,7 +40,7 @@
     </div>
   </section>
   <div id="overlay" class="overlay" hidden></div>
-  <aside class="sidebar" id="sidebar" aria-label="Chat navigation">
+  <aside class="sidebar" id="sidebar" hidden inert aria-label="Chat navigation">
     <a class="brand" href="/" aria-label="Teach Buddy Chat home">
       <div class="logo" aria-hidden="true"><i></i><i></i><span>✦</span></div>
       <div><div class="brand-name">Teach Buddy <span>Chat</span></div><div class="brand-sub">Chat workspace</div></div>
@@ -60,7 +60,7 @@
     </div>
     <div class="sidebar-resize" id="sidebar-resize" role="separator" aria-label="Resize chat sidebar" aria-orientation="vertical" aria-valuemin="220" aria-valuemax="440" aria-valuenow="278" tabindex="0" title="Drag to resize sidebar"></div>
   </aside>
-  <main class="main">
+  <main class="main" id="private-workspace" hidden inert>
     <header class="topbar">
       <div class="header-left">
         <button class="icon-button sidebar-toggle" id="menu" aria-label="Toggle sidebar" title="Collapse or expand sidebar" aria-expanded="true"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
@@ -86,10 +86,10 @@
         <button class="chat-upload" id="drop-zone" type="button"><span class="upload-glyph">↑</span><span><strong>Attach study materials</strong><small>PDF, video, or lecture JSON · 20 MB/file · 40 MB total</small></span><span class="upload-plus">+</span></button>
         <div class="quick-prompt-heading">Try a question</div>
         <div class="quick-prompts">
-          <button type="button" class="prompt-card" data-prompt="Explain a topic in simple language with a practical example."><span class="prompt-icon green">Aa</span><strong>Explain a concept</strong><span>Break down a difficult topic.</span></button>
-          <button type="button" class="prompt-card" data-prompt="Help me prepare revision notes for a topic."><span class="prompt-icon blue">▤</span><strong>Make revision notes</strong><span>Prepare for your next exam.</span></button>
-          <button type="button" class="prompt-card" data-prompt="Compare two concepts and explain their differences."><span class="prompt-icon amber">⇄</span><strong>Compare concepts</strong><span>Understand the differences.</span></button>
-          <button type="button" class="prompt-card" data-prompt="Create a practice quiz for my next exam."><span class="prompt-icon violet">?</span><strong>Test my knowledge</strong><span>Practice a topic.</span></button>
+          <button type="button" class="prompt-card" data-study-action="explain"><span class="prompt-icon green">Aa</span><strong>Explain a concept</strong><span>Break down a difficult topic.</span></button>
+          <button type="button" class="prompt-card" data-study-action="notes"><span class="prompt-icon blue">▤</span><strong>Make revision notes</strong><span>Prepare for your next exam.</span></button>
+          <button type="button" class="prompt-card" data-study-action="compare"><span class="prompt-icon amber">⇄</span><strong>Compare concepts</strong><span>Understand the differences.</span></button>
+          <button type="button" class="prompt-card" data-study-action="quiz"><span class="prompt-icon violet">?</span><strong>Test my knowledge</strong><span>Practice a topic.</span></button>
         </div>
         
       </section>
@@ -110,6 +110,15 @@
       <p class="disclaimer">Teach Buddy can make mistakes. Verify important answers against your original sources.</p>
     </section>
   </main>
+  <dialog id="study-shortcut-dialog" class="settings-dialog shortcut-dialog" aria-labelledby="study-shortcut-title">
+    <div class="dialog-head"><h2 id="study-shortcut-title"></h2><button type="button" class="icon-button" id="close-study-shortcut" aria-label="Close">×</button></div>
+    <form id="study-shortcut-form">
+      <label for="study-topic" id="study-topic-label"></label>
+      <input id="study-topic" name="topic" type="text" maxlength="300" required autocomplete="off">
+      <p id="study-shortcut-hint"></p>
+      <div class="dialog-actions"><button type="button" class="secondary" id="cancel-study-shortcut">Cancel</button><button type="submit" class="primary">Ask Teach Buddy</button></div>
+    </form>
+  </dialog>
   <dialog id="settings-dialog" class="settings-dialog">
     <div class="dialog-head"><div class="dialog-icon">⚙</div><button type="button" class="icon-button" id="close-settings" aria-label="Close settings">×</button></div>
     <h2>Workspace settings</h2>

@@ -148,3 +148,12 @@ body{grid-template-columns:248px minmax(0,1fr)}
 .source-item .translation-label{font-size:12px;color:var(--accent-ink);font-weight:650;margin-bottom:3px}
 .formatted-answer hr{border:0;border-top:1px solid var(--line);margin:1.2em 0}
 @media(max-width:400px){.profile-fields{grid-template-columns:1fr}}
+
+/* Study prompt configuration uses the current app theme. */
+.shortcut-dialog .dialog-head{align-items:center;margin-bottom:20px}
+.shortcut-dialog .dialog-head h2{margin:0}
+.shortcut-dialog form{display:grid;gap:10px}
+.shortcut-dialog input{width:100%;min-width:0;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);padding:12px}
+.shortcut-dialog label{font-weight:600;color:var(--ink)}
+.shortcut-dialog #study-shortcut-hint{font-size:13px;line-height:1.5;color:var(--muted);margin:0}
+.shortcut-dialog .dialog-actions{margin-top:12px}
