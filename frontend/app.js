@@ -1,7 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 import { readConfig, makeAuth, authErrorMessage, readAuthLink, emailVerification } from "./auth.js";
-import { resolveTheme, themeChoice, defaultTheme } from "./theme.js";
+import { resolveTheme, themeChoice, defaultTheme, readThemePreference, saveThemePreference } from "./theme.js";
 import { profileIdentity, preferredChat, sidebarWidth, profileDetails, profileUpdate, cleanAnswer } from "./workspace.js";
 const config = readConfig(import.meta.env);
 let incomingLink = readAuthLink(location.href);
@@ -327,7 +327,7 @@ async function connectToBackend() {
 }
 const darkPreference = matchMedia("(prefers-color-scheme: dark)");
 let chosenTheme = defaultTheme;
-try { chosenTheme = themeChoice(localStorage.getItem("teach-buddy-theme-v3")); } catch (_) {}
+try { chosenTheme = readThemePreference(localStorage); } catch (_) {}
 function applyTheme(value) {
   chosenTheme = themeChoice(value);
   const resolved = resolveTheme(chosenTheme, darkPreference.matches);
@@ -339,7 +339,7 @@ function applyTheme(value) {
     const selected = button.dataset.themeChoice === chosenTheme;
     button.classList.toggle("selected", selected); button.setAttribute("aria-pressed", String(selected));
   }
-  try { localStorage.setItem("teach-buddy-theme-v3", chosenTheme); } catch (_) {}
+  try { saveThemePreference(localStorage, chosenTheme); } catch (_) {}
 }
 for (const id of ["theme-select", "auth-theme-select"]) $(id).addEventListener("change", e=>applyTheme(e.target.value));
 for (const button of document.querySelectorAll("[data-theme-choice]")) button.addEventListener("click", ()=>applyTheme(button.dataset.themeChoice));

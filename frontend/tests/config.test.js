@@ -1,13 +1,31 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {trustedOrigin, readConfig, authErrorMessage, readAuthLink, emailVerification} from "../auth.js";
-import {resolveTheme, themeChoice, themes} from "../theme.js";
+import {resolveTheme, themeChoice, themes, themeStorageKey, readThemePreference, saveThemePreference} from "../theme.js";
 test("all seven themes resolve, with Glass the new default",()=>{
   assert.equal(themes.length,7); assert.equal(themeChoice("invalid"),"glass");
   assert.equal(themeChoice(null),"glass"); assert.equal(themeChoice("forest"),"forest");
   assert.equal(resolveTheme("glass",true),"glass");
   for(const theme of themes.filter(t=>t!=="system")) assert.equal(resolveTheme(theme),theme);
   assert.equal(resolveTheme("system",true),"midnight"); assert.equal(resolveTheme("system",false),"light");
+});
+test("Glass rollout replaces the old theme once and saves future selections",()=>{
+  for (const previous of themes) {
+    const values = new Map([["teach-buddy-theme-v3",previous],["unrelated-session","preserve"]]);
+    const storage = {getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v)};
+    assert.equal(readThemePreference(storage),"glass");
+    saveThemePreference(storage,"glass");
+    assert.equal(values.get(themeStorageKey),"glass");
+    saveThemePreference(storage,"midnight");
+    assert.equal(readThemePreference(storage),"midnight");
+    saveThemePreference(storage,"system");
+    assert.equal(readThemePreference(storage),"system");
+    assert.equal(values.get("teach-buddy-theme-v3"),previous);
+    assert.equal(values.get("unrelated-session"),"preserve");
+  }
+  const blocked={getItem(){throw Error("blocked")},setItem(){throw Error("blocked")}};
+  assert.equal(readThemePreference(blocked),"glass");
+  assert.doesNotThrow(()=>saveThemePreference(blocked,"glass"));
 });
 test("reject insecure and non-origin endpoints",()=>{
   for(const url of ["http://example.com","https://user@api.example.com","https://api.example.com/path","https://api.example.com?token=abc"]) assert.throws(()=>trustedOrigin(url));
