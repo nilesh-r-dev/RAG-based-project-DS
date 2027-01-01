@@ -4,6 +4,7 @@ import { readConfig, makeAuth, authErrorMessage, readAuthLink, emailVerification
 import { resolveTheme, themeChoice, defaultTheme, readThemePreference, saveThemePreference } from "./theme.js";
 import { profileIdentity, preferredChat, sidebarWidth, profileDetails, profileUpdate, cleanAnswer, studyActions, studyPrompt } from "./workspace.js";
 import { createAnswerPdf, pdfFilename, savePdf } from "./pdf-export.js";
+import { isVideoFile, uploadProblem } from "./upload.js";
 const config = readConfig(import.meta.env);
 let incomingLink = readAuthLink(location.href);
 if (incomingLink) {
@@ -15,7 +16,7 @@ if (incomingLink) {
 }
 let auth = null;
 const state = { base: config.apiURL, session: null, epoch: 0, online: false, ready: false, documents: [], attached: [], stats: null, view: "chat", selected: new Set(), chats: [], active: null, busy: false };
-let authMode = "login", authWorking = false, emailCooldownUntil = 0;
+let authMode = "login", authWorking = false, emailCooldownUntil = 0, videoMode = "visual", uploadPickerEpoch = null, videoPickerEpoch = null;
 const el = (tag, className, text) => {
   const item = document.createElement(tag);
   if (className) item.className = className;
@@ -61,7 +62,7 @@ function error(message) {
 }
 function setBusy(value) {
   state.busy = value;
-  const selectors = "#new-chat,#send,#drop-zone,#files,#attach,#chat-list button,.stored-row button,#open-settings,#answer-mode,#sign-out,#settings-signout";
+  const selectors = "#new-chat,#send,#drop-zone,#files,#attach,#attach-video,#video-files,#video-speech,#video-visual,#chat-list button,.stored-row button,#open-settings,#answer-mode,#sign-out,#settings-signout";
   for (const control of document.querySelectorAll(selectors)) control.disabled = value;
   $("send").querySelector("span").textContent = value ? "Working…" : "Send";
   for(const control of document.querySelectorAll(".chat-tool,.remove-attachment,[data-view],[data-study-action]"))control.disabled=value;
@@ -355,8 +356,9 @@ function setWorkspaceAccess(allowed) {
 }
 function resetWorkspace() {
   // Clear previously rendered private fields and any open modal as well.
-  for (const id of ["settings-dialog","study-shortcut-dialog"]) if ($(id).open) $(id).close();
-  for (const id of ["question","files","display-name","profile-age","profile-occupation","study-topic"]) $(id).value = "";
+  uploadPickerEpoch = videoPickerEpoch = null; videoMode = "visual";
+  for (const id of ["settings-dialog","study-shortcut-dialog","video-dialog"]) if ($(id).open) $(id).close();
+  for (const id of ["question","files","video-files","display-name","profile-age","profile-occupation","study-topic"]) $(id).value = "";
   for (const id of ["page-content","account-email","account-status","profile-status","upload-status"]) $(id).replaceChildren();
   $("answer-mode").value = "auto";
   $("auth-email").value = "";
@@ -605,34 +607,47 @@ async function initializeAuthentication() {
     },0);
   });
 }
-async function startUpload() {
-  if (state.busy) return;
-  if (!state.online) { await connectToBackend(); if(state.online) error("Workspace ready. Press Attach again to choose files."); return; }
-  if (!state.ready) { error("Teach Buddy is temporarily unavailable. Please retry."); return; }
+function startUpload() {
+  // Open the picker synchronously under the original click gesture, even
+  // when the sleeping backend has not yet been reconnected.
+  if (state.busy || !state.session || document.body.classList.contains("auth-gated")) return;
+  $("files").value = "";
+  uploadPickerEpoch = state.epoch;
   $("files").click();
 }
-async function uploadFiles(files) {
-  if (state.busy || !files.length) return;
-  if (!state.online) { await connectToBackend(); if(!state.online)return; }
-  if (!state.ready) { error("The AI service must be available before uploading."); return; }
+function openVideoDialog() {
+  if (state.busy || !state.session || document.body.classList.contains("auth-gated")) return;
+  $("video-dialog").showModal();
+}
+function selectVideoMode(mode) {
+  if (state.busy || !state.session || ! $("video-dialog").open) return;
+  videoMode = mode;
+  $("video-dialog").close();
+  $("video-files").value = "";
+  videoPickerEpoch = state.epoch;
+  $("video-files").click();
+}
+async function uploadFiles(files, mode = "visual") {
+  if (state.busy || !state.session || !files.length || document.body.classList.contains("auth-gated")) return;
   const status = $("upload-status"); status.hidden = false;
-  if (files.length > 10) { status.textContent = "Choose up to 10 files at a time."; return; }
-  if (files.reduce((sum, f)=>sum+f.size,0)>40*1024*1024) { status.textContent = "Total upload must not exceed 40 MB."; return; }
-  if (files.some(f=>f.size > 20*1024*1024 || !/\.(pdf|json|mp4|mov|webm|mpeg|mpg|avi)$/i.test(f.name))) {
-    status.textContent = "Upload PDFs, JSON, or videos (MP4, MOV, WebM, MPEG, AVI) no larger than 20 MB each."; return;
-  }
+  const issue = uploadProblem(files, mode);
+  if (issue) { status.textContent = issue; return; }
+  const initialEpoch = state.epoch;
+  if (!state.online) { await connectToBackend(); if(!state.online || initialEpoch !== state.epoch || !state.session)return; }
+  if (!state.ready) { error("The AI service must be available before indexing."); return; }
   const epoch = state.epoch;
   setBusy(true); error("");
   const started=Date.now();
-  const video=files.some(f=>/\.(mp4|mov|webm|mpeg|mpg|avi)$/i.test(f.name));
-  const progress=()=>{status.hidden=false;status.textContent=(video?"Analyzing video and creating searchable text vectors…":"Indexing study materials…")+" ("+Math.floor((Date.now()-started)/1000)+"s elapsed)";};
+  const video=files.some(isVideoFile);
+  const progress=()=>{if (epoch !== state.epoch || !state.session) return; status.hidden=false;status.textContent=(mode==="speech"?"Extracting audio, transcribing speech and creating vectors…":video?"Analyzing speech, visuals and creating vectors…":"Indexing study materials…")+" ("+Math.floor((Date.now()-started)/1000)+"s elapsed)";};
   progress(); const clock=setInterval(progress,1000);
   try {
     if (!state.active) await createChat();
+    if (epoch !== state.epoch || !state.session) return;
     progress();
     const form = new FormData();
     for (const file of files) form.append("files",file);
-    const result = await api("/api/documents?chat_id="+encodeURIComponent(state.active),{method:"POST",body:form},state.base,600000);
+    const result = await api("/api/documents?chat_id="+encodeURIComponent(state.active)+"&video_mode="+encodeURIComponent(mode),{method:"POST",body:form},state.base,600000);
     if (!Array.isArray(result.results)) throw new Error("Could not confirm the upload. Check Stored documents before retrying.");
     clearInterval(clock);
     status.textContent = result.results.map(r=>r.filename + ": " + (r.status==="error" ? cleanMessage(r.error) : r.status==="duplicate" ? "Already indexed" : "Indexed" + (r.document?.skipped_pages?.length ? " (some pages need OCR)" : ""))).join("\n");
@@ -705,7 +720,12 @@ $("page-refresh").onclick=refreshPage;
 $("overlay").addEventListener("click",closeDrawers);
 window.addEventListener("resize",()=> { if(innerWidth>670)closeDrawers(); });
 $("drop-zone").addEventListener("click",startUpload); $("attach").addEventListener("click",startUpload);
-$("files").addEventListener("change",e=>uploadFiles(Array.from(e.target.files)));
+$("files").addEventListener("change",e=>{const files=Array.from(e.target.files);e.target.value="";const epoch=uploadPickerEpoch;uploadPickerEpoch=null;if(epoch===state.epoch)uploadFiles(files);});
+$("attach-video").addEventListener("click",openVideoDialog);
+$("close-video-dialog").addEventListener("click",()=>$("video-dialog").close());
+$("video-speech").addEventListener("click",()=>selectVideoMode("speech"));
+$("video-visual").addEventListener("click",()=>selectVideoMode("visual"));
+$("video-files").addEventListener("change",e=>{const files=Array.from(e.target.files);e.target.value="";const epoch=videoPickerEpoch;videoPickerEpoch=null;if(epoch===state.epoch)uploadFiles(files,videoMode);});
 for (const e of ["dragenter","dragover"]) $("drop-zone").addEventListener(e,event=>{event.preventDefault();if(!state.busy)$("drop-zone").classList.add("dragging")});
 for (const e of ["dragleave","drop"]) $("drop-zone").addEventListener(e,event=>{event.preventDefault();$("drop-zone").classList.remove("dragging")});
 $("drop-zone").addEventListener("drop",e=>uploadFiles(Array.from(e.dataTransfer.files)));

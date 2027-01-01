@@ -7,6 +7,7 @@ from .gemini import SummaryFormatError, clean_answer
 from .agentic import StudyAgent, supports_agent
 from .query_intent import page_reference, followup_question, identity_question, mentioned_documents
 from .ingest import InputError, pdf_chunks, transcript_chunks, VIDEO_MIMES, video_chunks
+from .whisper_video import SPEECH_SUFFIXES, transcribe_speech
 
 SUMMARY_PATTERN = re.compile(r"\b(?:summari[sz]e|summery|summary|summeri[sz]e|sumari|summari|sumary|summarise|overview|recap)\b|सारांश", re.I)
 MATERIAL_PATTERN = re.compile(r"\b(?:pdfs?|files?|docs?|documents?|materials?|videos?|notes?|books?|textbooks?|lectures?|transcripts?)\b|वीडियो", re.I)
@@ -28,16 +29,20 @@ class RAG:
         self.db = database
         self.provider = provider
 
-    def ingest(self, filename, data, chat_id=None):
+    def ingest(self, filename, data, chat_id=None, video_mode="visual"):
         name = PurePosixPath(filename.replace("\\", "/")).name[:250]
         if not name or not data:
             raise InputError("The file is empty.")
         if len(data) > self.settings.max_file_bytes:
             raise InputError("File exceeds the upload size limit.")
         suffix = PurePosixPath(name).suffix.lower()
-        if suffix not in (".pdf", ".json", *VIDEO_MIMES):
-            raise InputError("Upload a PDF, lecture JSON, or supported video (MP4, MOV, WebM, MPEG, AVI).")
-        digest = hashlib.sha256(data).hexdigest()
+        if video_mode == "speech":
+            if suffix not in SPEECH_SUFFIXES:
+                raise InputError("Choose a supported video for speech transcription.")
+        elif suffix not in (".pdf", ".json", *VIDEO_MIMES):
+            raise InputError("Upload a PDF, lecture JSON, or supported video (MP4, MOV, WebM, MPEG, AVI). For MKV and other formats, choose Video → Speech only.")
+        # Keep old visual-mode hashes untouched; the speech-only index can coexist.
+        digest = hashlib.sha256(b"teach-buddy-speech-v1\0" + data if video_mode == "speech" else data).hexdigest()
         existing = self.db.document_by_hash(digest)
         if existing:
             if chat_id:
@@ -50,7 +55,11 @@ class RAG:
             chunks, pages, skipped = transcript_chunks(data, self.settings.max_chunks)
             kind = "transcript"
         else:
-            records = self.provider.transcribe_video(data, VIDEO_MIMES[suffix], name)
+            if video_mode == "speech":
+                records = transcribe_speech(data, suffix)
+                name = name[:238] + " (speech)"
+            else:
+                records = self.provider.transcribe_video(data, VIDEO_MIMES[suffix], name)
             chunks, pages, skipped = video_chunks(records, name, self.settings.max_chunks)
             kind = "video"
         vectors = self.provider.embed([chunk.text for chunk in chunks])

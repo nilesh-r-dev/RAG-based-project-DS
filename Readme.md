@@ -157,3 +157,11 @@ General-only questions, exact PDF page requests, and whole-material summaries ke
 ## Download study summaries as PDF
 
 Ask Teach Buddy to summarize the notes, PDF documents or lecture material attached to a chat. A **Download PDF** button appears below each completed answer (including previously saved answers). The PDF contains the generated answer, headings, lists, page numbers, and any cited document page or video timestamp. It is generated in the browser, without another AI request or a database change. Any coverage warning in the original summary is preserved in the PDF.
+
+## Video upload with FFmpeg and Whisper (v6.1)
+
+The authenticated composer has a dedicated **Video** button with two modes.
+- **Speech only · Whisper:** the bundled FFmpeg binary extracts 16 kHz mono PCM audio; multilingual quantized Whisper tiny (whisper.cpp via pywhispercpp) translates speech into English with timestamps. It runs in a bounded, single-threaded child process, one speech job at a time. The model is pinned and SHA-256 verified, with no raw media or audio stored. Use short clips (up to 3 minutes and 20 MiB); tiny can mishear technical words or mixed languages.
+- **Speech + visuals:** existing AI video analysis handles speech, slides, and visible content. It remains the full-video method and the default for ordinary file uploads. The existing per-file and total limits remain.
+- Both routes embed and store the resulting text in the same private, chat-scoped vector database. Speech-only and visual versions of the same video have separate deduplication keys. No database migration is required. Speech extraction avoids a video-model transcription request, but embeddings and chat still use the configured AI service.
+- Render builds with `pip install -r requirements.txt && python -m teach_buddy.whisper_video --prepare` to cache the verified quantized model. A missing cache is fetched on first speech request. The health endpoint reports package/binary and cache availability. No account upgrade is required; latency and recognition quality vary on free CPU.

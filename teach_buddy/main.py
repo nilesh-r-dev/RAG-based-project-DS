@@ -19,6 +19,7 @@ from .database import Database
 from .gemini import Gemini, ProviderError
 from .ingest import InputError
 from .rag import RAG
+from .whisper_video import capabilities as speech_capabilities
 from .agentic import supports_agent, MAX_ROUNDS, MAX_QUERIES
 from .supabase_store import CloudError, SupabaseStore, verify_user
 
@@ -78,7 +79,7 @@ def create_app(settings=None, provider=None, *, cloud_transport=None):
             if client:
                 client.close()
 
-    app = FastAPI(title="Teach Buddy Chat", version="6.0.0", lifespan=lifespan)
+    app = FastAPI(title="Teach Buddy Chat", version="6.1.0", lifespan=lifespan)
     if settings.frontend_origins:
         app.add_middleware(CORSMiddleware, allow_origins=list(settings.frontend_origins),
                            allow_credentials=False, allow_methods=["GET","POST","PATCH","DELETE","OPTIONS"],
@@ -129,18 +130,20 @@ def create_app(settings=None, provider=None, *, cloud_transport=None):
 
     @app.get("/api/health")
     def health():
-        return {"status": "ok", "version": "6.0.0", "ai_ready": bool(settings.api_key), "gemini_configured": bool(settings.api_key), "model": settings.model,
+        return {"status": "ok", "version": "6.1.0", "ai_ready": bool(settings.api_key), "gemini_configured": bool(settings.api_key), "model": settings.model,
                 "embedding_model": settings.embedding_model, "database": "Supabase PostgreSQL" if cloud else "SQLite",
                 "auth_required": cloud,
                 "rag_strategy": "agentic-hybrid" if settings.agentic_enabled and supports_agent(provider) else "hybrid",
-                "agentic_max_search_rounds": MAX_ROUNDS, "agentic_max_queries": MAX_QUERIES}
+                "agentic_max_search_rounds": MAX_ROUNDS, "agentic_max_queries": MAX_QUERIES,
+                "video_transcription": {"visual": True, **speech_capabilities()}}
 
     @app.get("/api/documents")
     def get_documents(db=Depends(get_database)):
         return db.documents()
 
     @app.post("/api/documents")
-    async def upload(files: list[UploadFile] = File(...), chat_id: str | None = None, db=Depends(get_database)):
+    async def upload(files: list[UploadFile] = File(...), chat_id: str | None = None,
+                     video_mode: Literal["visual", "speech"] = "visual", db=Depends(get_database)):
         try:
             if cloud and not chat_id:
                 raise HTTPException(400, "Choose a chat before uploading.")
@@ -149,6 +152,8 @@ def create_app(settings=None, provider=None, *, cloud_transport=None):
             bound_rate(db, "upload", 5, 900)
             if not 1 <= len(files) <= settings.max_files:
                 raise HTTPException(400, f"Select 1–{settings.max_files} files at a time.")
+            if video_mode == "speech" and len(files) != 1:
+                raise HTTPException(400, "Choose one video at a time for speech transcription.")
             # Starlette spools large multipart files to temporary storage.
             sizes = [file.size for file in files]
             if any(size is None for size in sizes) or sum(size or 0 for size in sizes) > 40*1024*1024:
@@ -158,7 +163,7 @@ def create_app(settings=None, provider=None, *, cloud_transport=None):
             for file in files:
                 try:
                     data = await file.read(settings.max_file_bytes + 1)
-                    result = await run_in_threadpool(rag.ingest, file.filename or "", data, chat_id)
+                    result = await run_in_threadpool(rag.ingest, file.filename or "", data, chat_id, video_mode)
                     results.append({"filename": file.filename, "status": "duplicate" if result["duplicate"] else "indexed", **result})
                 except (InputError, ProviderError) as exc:
                     results.append({"filename": file.filename, "status": "error", "error": str(exc)})

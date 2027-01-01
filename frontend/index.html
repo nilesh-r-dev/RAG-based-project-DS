@@ -98,18 +98,25 @@
     <section class="composer-region" id="composer-region">
       <div id="upload-status" class="upload-status" role="status" hidden></div>
       <div id="chat-attachments" class="chat-attachments" hidden></div>
-      <input id="files" type="file" accept=".pdf,.json,.mp4,.mov,.webm,.mpeg,.mpg,.avi" multiple hidden>
+      <input id="video-files" type="file" accept="video/*,.mp4,.mov,.webm,.mpeg,.mpg,.avi,.mkv,.m4v,.3gp,.wmv,.flv" hidden>
+      <input id="files" type="file" accept="application/pdf,application/json,.pdf,.json,video/*,.mp4,.mov,.webm,.mpeg,.mpg,.avi" multiple hidden>
       <div id="error" class="error" role="alert" hidden></div>
       <form id="question-form" class="composer">
         <div class="composer-top"><textarea rows="2" id="question" maxlength="4000" placeholder="Ask Teach Buddy anything…" aria-label="Your question" required></textarea></div>
         <div class="composer-bottom">
-          <div class="composer-actions"><button type="button" id="attach" class="upload-mini" title="Attach PDFs or short videos (20 MB each)" aria-label="Attach PDFs or videos">＋</button><span class="source-label"><span class="small-doc" aria-hidden="true">▤</span><span id="selected-label">No materials attached</span></span><label class="answer-mode-wrap"><span class="sr-only">Answer mode</span><select id="answer-mode" aria-label="Answer mode" title="Auto uses attached materials when relevant. General answers without searching files."><option value="auto">Auto</option><option value="materials">Materials only</option><option value="general">General</option></select></label></div>
+          <div class="composer-actions"><button type="button" id="attach" class="upload-mini" title="Attach PDFs or short videos (20 MB each)" aria-label="Attach PDFs or videos">＋</button><button type="button" id="attach-video" class="video-attach" aria-label="Upload video" title="Choose speech or full-video analysis"><span aria-hidden="true">▶</span> Video</button><span class="source-label"><span class="small-doc" aria-hidden="true">▤</span><span id="selected-label">No materials attached</span></span><label class="answer-mode-wrap"><span class="sr-only">Answer mode</span><select id="answer-mode" aria-label="Answer mode" title="Auto uses attached materials when relevant. General answers without searching files."><option value="auto">Auto</option><option value="materials">Materials only</option><option value="general">General</option></select></label></div>
           <button type="submit" class="send" id="send"><span>Send</span><span class="send-icon" aria-hidden="true">↑</span></button>
         </div>
       </form>
       <p class="disclaimer">Teach Buddy can make mistakes. Verify important answers against your original sources.</p>
     </section>
   </main>
+  <dialog id="video-dialog" class="settings-dialog video-dialog" aria-labelledby="video-dialog-title">
+    <div class="dialog-head"><h2 id="video-dialog-title">Upload video</h2><button type="button" class="icon-button" id="close-video-dialog" aria-label="Close">×</button></div>
+    <p>Choose how Teach Buddy should study your video. 20 MB maximum per file.</p>
+    <button type="button" class="video-option" id="video-speech"><strong>Speech only · Whisper</strong><span>Extract audio, translate speech into English and index timestamps. Up to 3 minutes per clip. Supports MKV and more formats.</span></button>
+    <button type="button" class="video-option" id="video-visual"><strong>Speech + visuals</strong><span>Analyze spoken explanations, slides and visible code together. MP4, MOV, WebM, MPEG or AVI.</span></button>
+  </dialog>
   <dialog id="study-shortcut-dialog" class="settings-dialog shortcut-dialog" aria-labelledby="study-shortcut-title">
     <div class="dialog-head"><h2 id="study-shortcut-title"></h2><button type="button" class="icon-button" id="close-study-shortcut" aria-label="Close">×</button></div>
     <form id="study-shortcut-form">

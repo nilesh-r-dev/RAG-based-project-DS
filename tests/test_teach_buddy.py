@@ -2,6 +2,7 @@ import io
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from dataclasses import replace
 from pathlib import Path
 
@@ -199,6 +200,23 @@ class TeachBuddyTests(unittest.TestCase):
         self.db.record_activity();self.db.record_activity()
         self.assertEqual(self.db.analytics()["seconds"],30)
         self.assertEqual(self.db.analytics()["videos"],1)
+
+    def test_whisper_speech_index_separate_and_reused(self):
+        self.fake.transcribe_video = lambda *args: [{"start": 2, "end": 5, "text": "Sorting orders items."}]
+        chat = self.db.new_chat()
+        data = b"same video"
+        visual = self.rag.ingest("lecture.mp4", data, chat["id"])["document"]
+        with patch("teach_buddy.rag.transcribe_speech", return_value=[
+            {"start": 7, "end": 10, "text": "Sorting orders items."}
+        ]) as transcribe:
+            speech = self.rag.ingest("lecture.mp4", data, chat["id"], video_mode="speech")["document"]
+            self.assertNotEqual(visual["id"], speech["id"])
+            self.assertTrue(speech["name"].endswith("(speech)"))
+            self.assertTrue(self.rag.ingest("lecture.mp4", data, chat["id"], video_mode="speech")["duplicate"])
+            transcribe.assert_called_once_with(data, ".mp4")
+            self.assertEqual(len(self.db.chat_documents(chat["id"])), 2)
+            result = self.rag.ask(chat["id"], "sorting", [speech["id"]])
+            self.assertEqual(result["sources"][0]["start"], 7)
 
     def test_video_provider_protocol(self):
         calls=[]
