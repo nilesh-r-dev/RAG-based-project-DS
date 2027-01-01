@@ -1,5 +1,6 @@
 """Deterministic routing for precise PDF locations and conversational followups."""
 import re
+from difflib import get_close_matches
 
 from .ingest import InputError
 
@@ -81,3 +82,40 @@ def mentioned_documents(question, documents):
         if (name and name in q) or (len(stem) >= 5 and re.search(r"(?<!\w)" + re.escape(stem) + r"(?!\w)", q)):
             matches.append(doc["id"])
     return matches
+
+
+def material_overview(question):
+    """Detect questions about the contents of an attached source, not a concept definition."""
+    q = question.casefold()
+    q = re.sub(r"\b(?:coverd|covred|coverred)\b", "covered", q)
+    q = re.sub(r"[^\w\s]", " ", q)
+    q = " ".join(q.split())
+    return bool(
+        re.search(r"\b(?:what|which|list|tell me|show me)\b.*\b(?:topics?|contents?|concepts?|subjects?)\b.*\b(?:covered|cover|explained|discussed|taught|here|in (?:this|the|my|these|attached|uploaded|provided))\b", q)
+        or re.search(r"\b(?:what|which)\b.*\b(?:covered|explained|discussed|taught)\b.*\b(?:here|in (?:this|the|my|these|attached|uploaded|provided))\b", q)
+        or re.search(r"\bwhat\s+(?:(?:is|are|was|were|does|did)\s+)?(?:this|the|my|these|attached|uploaded|provided)(?:\s+\w+){1,4}\s+(?:about|cover|teach|explain)\b", q)
+        or re.fullmatch(r"(?:please )?(?:list|show|tell me)(?: all| the| me| main)* (?:topics|contents|concepts)(?: covered)?", q)
+    )
+
+
+def standalone_concept(question):
+    """Permit uncited tutoring only for a clear standalone definition, not a source locator."""
+    q = " ".join(question.casefold().strip().split())
+    if re.search(r"\b(?:here|there|this|these|that|those|above|below|attached|uploaded|provided|selected|chapter|slide|timestamp|page|video|lecture|transcript|document|pdf|book|notes|material|first|last|previous|next)\b", q):
+        return False
+    return bool(re.match(r"^(?:please )?(?:what (?:is|are|does|do)|define|explain)\s+\S", q))
+
+
+def title_spelling_query(question, documents):
+    """Suggest a close spelling from attached filenames. Titles guide search, never prove facts."""
+    words = list(dict.fromkeys(re.findall(r"[^\W_]{4,}", question.casefold())))
+    title_words = list(dict.fromkeys(w for doc in documents
+        for w in re.findall(r"[^\W_]{4,}", doc["name"].casefold()) if w.isalpha()))
+    corrected = question
+    for word in words[:12]:
+        if word in title_words or not word.isalpha():
+            continue
+        matches = get_close_matches(word, title_words, n=1, cutoff=0.86)
+        if matches:
+            corrected = re.sub(r"(?<!\w)" + re.escape(word) + r"(?!\w)", matches[0], corrected, flags=re.I)
+    return corrected if corrected != question else ""

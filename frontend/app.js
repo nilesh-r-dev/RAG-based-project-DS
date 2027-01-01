@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 import { readConfig, makeAuth, authErrorMessage, readAuthLink, emailVerification } from "./auth.js";
 import { resolveTheme, themeChoice, defaultTheme, readThemePreference, saveThemePreference } from "./theme.js";
 import { profileIdentity, preferredChat, sidebarWidth, profileDetails, profileUpdate, cleanAnswer, studyActions, studyPrompt } from "./workspace.js";
-import { createAnswerPdf, pdfFilename, savePdf } from "./pdf-export.js";
+import { createAnswerPdf, pdfFilename, savePdf, canExportAnswer } from "./pdf-export.js";
 import { isVideoFile, uploadProblem } from "./upload.js";
 const config = readConfig(import.meta.env);
 let incomingLink = readAuthLink(location.href);
@@ -249,7 +249,7 @@ function appendAnswer(body,text) {
   body.append(answer);
 }
 function appendPdfDownload(body, content, sources, question) {
-  if (!cleanAnswer(content)) return;
+  if (!canExportAnswer(content, sources)) return;
   const actions = el("div", "answer-actions");
   const button = el("button", "answer-pdf", "↓ Download PDF");
   button.type = "button";

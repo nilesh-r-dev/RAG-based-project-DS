@@ -5,6 +5,7 @@ the tools, permitted document scope, budgets, citations and stopping rules.
 The model cannot execute arbitrary code, SQL, URLs, or upload/delete data.
 """
 from collections import defaultdict
+import re
 from time import monotonic
 
 from .gemini import AgentFormatError, ProviderError, complete_answer
@@ -135,11 +136,46 @@ class StudyAgent:
         self.stats["outcome"] = "unverified" if had_draft else "insufficient"
         return (UNVERIFIED if had_draft else INSUFFICIENT), [], self.stats
 
-    def run(self, question, history, original_query, *, allow_general):
+    def _recover(self, question, history, *, concept_fallback, corrected_query, had_draft):
+        # A failed verification must never turn a rejected draft into a cited answer.
+        # A plain concept question in Auto can still receive standalone tutoring.
+        if concept_fallback:
+            answer, _, stats = self._general(corrected_query or question, history)
+            stats["outcome"] = "general_fallback"
+            return (answer + "\n\nThis explanation uses general knowledge rather than a confirmed passage from your study material.", [], stats)
+
+        # Strict source requests may expose directly indexed passages, but only
+        # when substantive query words actually occur in them. Never reuse a
+        # rejected model draft or attach synthetic claims to source IDs.
+        terms = set(re.findall(r"[^\W_]{4,}", (corrected_query or question).casefold()))
+        terms -= {"what", "which", "explain", "define", "describe", "please", "show", "tell", "about",
+                  "from", "with", "this", "that", "these", "those", "here", "video", "lecture", "material",
+                  "materials", "notes", "document", "attached", "provided", "topic", "topics", "covered"}
+        def stems(words):
+            return {w[:-1] if len(w) > 4 and w.endswith("s") else w for w in words}
+        terms = stems(terms)
+        matches = []
+        for row in self._evidence():
+            tokens = set(re.findall(r"[^\W_]{4,}", row["text"].casefold()))
+            score = len(terms & stems(tokens))
+            if score:
+                matches.append((score, row))
+        if matches:
+            # Sources are quoted in the expandable references, directly from
+            # the authenticated database; the answer carries no invented claims.
+            rows = [row for _, row in sorted(matches, key=lambda item: -item[0])[:3]]
+            self.stats["outcome"] = "source_excerpts"
+            return ("I found indexed passages related to your question. I couldn't confirm a complete explanation, "
+                    "but you can read the original text in the references below. "
+                    + " ".join(f"[{row['id']}]" for row in rows), rows, self.stats)
+        return self._failure(had_draft=had_draft)
+
+    def run(self, question, history, original_query, *, allow_general, concept_fallback=False, corrected_query=""):
         materials = [{"name": doc["name"], "kind": doc["kind"], "pages": doc.get("pages")}
                      for doc in list(self.attached.values())[:100]]
         # Planner sees metadata, not arbitrary database rows. Its decision can
-        # narrow the general-answer permission, never widen it.
+        # narrow the planner-routed general-answer permission, never widen it.
+        # Only Python can authorize a standalone Auto concept fallback.
         self._check_time()
         try:
             plan = self.provider.agent_plan(question, history, materials, allow_general, deadline=self.deadline)
@@ -147,10 +183,10 @@ class StudyAgent:
             plan = {}
         allow_general = bool(allow_general and plan.get("source_required") is False)
         if plan.get("action") == "general" and allow_general:
-            return self._general(question, history)
+            return self._general(corrected_query or question, history)
         # Keep the user's original query as a safety net for a poor rewrite.
         # Additional subqueries are chosen by the model, and batch embedded.
-        pending = queries_from([original_query, *queries_from(plan.get("queries"), limit=2)], limit=3)
+        pending = queries_from([original_query, corrected_query, *queries_from(plan.get("queries"), limit=2)], limit=3)
         if not pending:
             pending = [question[:600]]
         feedback, had_draft = "", False
@@ -177,14 +213,18 @@ class StudyAgent:
             action = decision.get("action")
             pending = []
             if action == "general" and allow_general and not had_draft:
-                return self._general(question, history)
+                return self._general(corrected_query or question, history)
             if action == "search" and another_review:
                 pending = self._next_queries(decision.get("queries"))
                 if pending:
                     feedback = "Address any missing parts of the original question using the new search observations."
                     continue
             if action == "insufficient":
-                return self._failure(had_draft=had_draft)
+                if another_review and evidence:
+                    feedback = "Answer any directly supported part briefly, rather than refusing the entire question."
+                    continue
+                return self._recover(question, history, concept_fallback=concept_fallback,
+                                     corrected_query=corrected_query, had_draft=had_draft)
             if action != "answer":
                 feedback = "Use the available evidence only. If a grounded answer is possible, answer with valid source IDs."
                 continue
@@ -214,12 +254,14 @@ class StudyAgent:
                 self.stats["outcome"] = "grounded"
                 return answer, sources, self.stats
             self.stats["verification"] = "rejected"
-            if review.get("action") == "insufficient":
-                return self._failure(had_draft=True)
+            if review.get("action") == "insufficient" and not another_review:
+                return self._recover(question, history, concept_fallback=concept_fallback,
+                                     corrected_query=corrected_query, had_draft=True)
             if review.get("action") == "search" and another_review:
                 pending = self._next_queries(review.get("queries"))
             note = review.get("feedback")
             feedback = ("Independent grounding review rejected the draft. Correct unsupported claims and references. "
                         + (note[:600] if isinstance(note, str) else ""))
 
-        return self._failure(had_draft=had_draft or bool(self.rows))
+        return self._recover(question, history, concept_fallback=concept_fallback,
+                             corrected_query=corrected_query, had_draft=had_draft or bool(self.rows))

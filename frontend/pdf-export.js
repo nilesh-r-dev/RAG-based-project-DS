@@ -4,7 +4,16 @@ import { cleanAnswer } from "./workspace.js";
 const summaryWords = /\b(?:summari[sz](?:e|ing|ation)|summary|summaries|summery|summeri[sz]e|sumari|summari|sumary|recap|overview|revision\s+notes|study\s+notes|(?:make|create|prepare)\s+(?:\w+\s+){0,3}notes)\b/i;
 
 export function isSummaryRequest(question = "") {
-  return summaryWords.test(String(question));
+  return summaryWords.test(String(question)) || /\b(?:what|which|list|tell me)\b.*\btopics?\b.*\b(?:covered|coverd|cover|explained|here)\b/i.test(String(question));
+}
+
+// A retry/error notice is not a study answer. Preserve export for real answers
+// and source-based summaries, including messages from older saved chats.
+export function canExportAnswer(answer, sources = []) {
+  const content = cleanAnswer(answer);
+  if (!content) return false;
+  if (Array.isArray(sources) && sources.length) return true;
+  return !/^(?:I found indexed study material, but couldn't verify a complete answer|I couldn't find enough information in the selected study materials|The available study material doesn't contain enough evidence|No study materials are attached to this conversation|No attached materials match the requested document type|The attached material has no readable indexed text|Switch Answer mode to Auto or Materials only)/i.test(content);
 }
 
 export function pdfFilename(question = "", sources = []) {

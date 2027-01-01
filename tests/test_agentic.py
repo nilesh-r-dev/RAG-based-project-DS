@@ -145,12 +145,13 @@ class AgenticTests(unittest.TestCase):
         self.assertNotIn("999", str(db.saved))
         self.assertEqual(len([e for e in provider.events if e[0] == "verify"]), 1)
 
-    def test_rejected_claims_are_not_returned_and_cannot_fall_back_to_general(self):
+    def test_rejected_claims_are_not_returned_for_strict_source_requests(self):
         provider = ScriptedAgent(decisions=[answer(), {"action": "general"}],
             checks=[{"action": "revise", "queries": [], "feedback": "Unsupported claim."}])
-        result, _ = self.run_agent(provider, "Explain queues", mode="auto")
-        self.assertEqual(result["answer"], UNVERIFIED)
-        self.assertEqual(result["sources"], [])
+        result, _ = self.run_agent(provider, "Explain queues from my notes", mode="materials")
+        self.assertNotIn("A supported explanation", result["answer"])
+        self.assertEqual(result["processing"]["outcome"], "source_excerpts")
+        self.assertEqual(result["sources"][0]["document_id"], "source-a")
         self.assertEqual(provider.general_calls, 0)
 
     def test_strict_mode_ignores_planner_attempt_to_choose_general_or_other_tools(self):
@@ -183,7 +184,8 @@ class AgenticTests(unittest.TestCase):
         result, _ = self.run_agent(provider)
         self.assertEqual(result["processing"]["search_rounds"], MAX_ROUNDS)
         self.assertLessEqual(result["processing"]["search_queries"], MAX_QUERIES)
-        self.assertEqual(result["sources"], [])
+        self.assertTrue(all(source["document_id"] in ("source-a", "source-b") for source in result["sources"]))
+        self.assertNotIn("PRIVATE_OTHER_ACCOUNT", str(result))
         self.assertEqual(queries_from([" a " * 999, 1, {}, "ok"], limit=2)[1], "ok")
         self.assertLessEqual(len(queries_from(["a"*999])[0]), 600)
 
@@ -212,6 +214,60 @@ class AgenticTests(unittest.TestCase):
         self.assertTrue(q["sources"])
         self.assertEqual(provider.events[-1][0], "summary")
         self.assertFalse(provider.batches)
+
+    def test_misspelled_video_topic_overview_uses_ordered_chunks(self):
+        db = ScriptedDB()
+        db.docs = [{"id": "source-a", "name": "Operations on Tuples in Python.mp4", "kind": "video"}]
+        db.ordered_chunks = lambda ids, limit, pages=None: [
+            {**row(1, ids[0], "Tuples are immutable.", None), "start": 0, "end": 15},
+            {**row(2, ids[0], "Tuples support count and index.", None), "start": 15, "end": 30},
+        ]
+        provider = ScriptedAgent()
+        result = RAG(Settings(dimensions=4), db, provider).ask("chat", "what topic coverd here'")
+        self.assertEqual(provider.events[0][0], "summary")
+        self.assertEqual([x["start"] for x in provider.events[0][1]], [0, 15])
+        self.assertEqual(result["sources"][0]["kind"], "video")
+        self.assertFalse(provider.batches)
+
+    def test_misspelled_concept_retrieves_corrected_query_and_recovers(self):
+        db = ScriptedDB()
+        db.docs = [{"id": "source-a", "name": "Operations on Tuples in Python.mp4", "kind": "video"}]
+        db.retrieve = lambda *args, **kwargs: [
+            {**row(1, "source-a", "Tuples are immutable sequences.", None), "start": 2, "end": 12}]
+        provider = ScriptedAgent(decisions=[answer((999,), "Invalid draft [999]"), {"action": "insufficient"}])
+        provider.general_answer = lambda question, history, **kwargs: (
+            "A tuple is an immutable sequence." if "tuples" in question else "Spelling was not repaired.")
+        result = RAG(Settings(dimensions=4), db, provider).ask("chat", "what is tupples")
+        self.assertIn("what is tuples", provider.batches[0])
+        self.assertIn("A tuple is an immutable sequence.", result["answer"])
+        self.assertNotIn("Invalid draft", result["answer"])
+        self.assertEqual(result["sources"], [])
+        self.assertEqual(result["processing"]["outcome"], "general_fallback")
+
+    def test_tuple_code_indexes_are_not_citations(self):
+        provider = ScriptedAgent(decisions=[answer((1,), "Use `items[0]` to access the first element [1].\n\n```python\nprint(items[0])\n```")],
+                                 checks=[ACCEPT])
+        result, _ = self.run_agent(provider, "Explain indexing from my notes")
+        self.assertEqual(result["processing"]["verification"], "model_checked")
+        self.assertEqual(len(result["sources"]), 1)
+        self.assertIn("items[0]", result["answer"])
+
+    def test_materials_only_does_not_fall_back_to_general_for_misspelling(self):
+        provider = ScriptedAgent(decisions=[{"action": "insufficient"}, {"action": "insufficient"}])
+        db = ScriptedDB()
+        db.docs = [{"id": "source-a", "name": "Operations on Tuples in Python.mp4", "kind": "video"}]
+        db.retrieve = lambda *args, **kwargs: [
+            {**row(1, "source-a", "A tuple is immutable.", None), "start": 2, "end": 12}]
+        result = RAG(Settings(dimensions=4), db, provider).ask("chat", "what is tupples", mode="materials")
+        self.assertEqual(provider.general_calls, 0)
+        self.assertEqual(result["processing"]["outcome"], "source_excerpts")
+        self.assertEqual(result["sources"][0]["start"], 2)
+
+    def test_general_fallback_does_not_override_implicit_source_question(self):
+        provider = ScriptedAgent(decisions=[{"action": "insufficient"}, {"action": "insufficient"}])
+        result, _ = self.run_agent(provider, "What is the topic in chapter three?")
+        self.assertEqual(provider.general_calls, 0)
+        self.assertNotEqual(result["processing"]["outcome"], "general_fallback")
 
     def test_real_gemini_rest_protocol_through_fastapi_with_synthetic_material(self):
         calls = []

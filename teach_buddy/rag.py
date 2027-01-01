@@ -5,7 +5,7 @@ from pathlib import PurePosixPath
 
 from .gemini import SummaryFormatError, clean_answer
 from .agentic import StudyAgent, supports_agent
-from .query_intent import page_reference, followup_question, identity_question, mentioned_documents
+from .query_intent import page_reference, followup_question, identity_question, mentioned_documents, material_overview, standalone_concept, title_spelling_query
 from .ingest import InputError, pdf_chunks, transcript_chunks, VIDEO_MIMES, video_chunks
 from .whisper_video import SPEECH_SUFFIXES, transcribe_speech
 
@@ -141,7 +141,10 @@ class RAG:
         if not proposed:
             return "", []
         if require_inline:
-            inline = {int(x) for x in re.findall(r"\[(\d+)\]", proposed)}
+            # Numeric tuple/list indexes inside Markdown code are not citations.
+            prose = re.sub(r"(?ms)^[ \t]*```[^\n]*\n.*?^[ \t]*```[^\n]*$", "", proposed)
+            prose = re.sub(r"`[^`\n]*`", "", prose)
+            inline = {int(x) for x in re.findall(r"\[(\d+)\]", prose)}
             if not inline or inline != set(ids):
                 return "", []
         translations = {}
@@ -212,7 +215,10 @@ class RAG:
             MATERIAL_PATTERN.search(question)
             or (attached and re.fullmatch(r"\s*(?:please\s+)?(?:summari[sz]e|summarize|summary|recap)(?:\s+(?:it|this|that|everything))?\s*[?.!]*", question, re.I))
         ))
-        if followup and not pages and SUMMARY_PATTERN.search(previous) and MATERIAL_PATTERN.search(previous):
+        if not pages and material_overview(question):
+            summary = True
+        if followup and not pages and ((SUMMARY_PATTERN.search(previous) and MATERIAL_PATTERN.search(previous))
+                                      or material_overview(previous)):
             summary = True
         source_request = bool(pages or summary or SOURCE_PATTERN.search(question)
                               or (followup and (prior_sources or SOURCE_PATTERN.search(previous))))
@@ -251,8 +257,11 @@ class RAG:
                 and not pages and not summary):
             query = previous[:500] + "\nFollow-up: " + question if followup else question
             agent = StudyAgent(self.provider, self.db, selected, attached, self._cited_sources)
+            concept = mode == "auto" and not source_request and not followup and standalone_concept(question)
+            corrected = title_spelling_query(question, [attached[d] for d in selected])
             answer, sources, processing = agent.run(
-                question, history, query, allow_general=(mode == "auto" and not source_request))
+                question, history, query, allow_general=(mode == "auto" and not source_request),
+                concept_fallback=concept, corrected_query=corrected)
             return self._finish(chat_id, question, answer, sources, processing)
 
         partial, unavailable = False, ""
@@ -281,6 +290,8 @@ class RAG:
                 return self._finish(chat_id, question, "The attached material has no readable indexed text. Check the document in Stored documents; scanned PDFs may need OCR.")
 
             model_question += "\nSummarize the supplied indexed segments in chronological order, including the final topics."
+            if material_overview(scope_text):
+                model_question += " List the actual topics covered, with a brief explanation of each. Do not guess based on the filename."
         else:
             query = previous[:500] + "\nFollow-up: " + question if followup else question
             vector = self.provider.embed([query], query=True)[0]

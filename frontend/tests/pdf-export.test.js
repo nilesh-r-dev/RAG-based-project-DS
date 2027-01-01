@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {isSummaryRequest, pdfFilename, pdfDefinition, createAnswerPdf} from "../pdf-export.js";
+import {isSummaryRequest, pdfFilename, pdfDefinition, createAnswerPdf, canExportAnswer} from "../pdf-export.js";
 
 test("summary and revision note requests receive a meaningful PDF title and filename", () => {
   for (const question of ["Summarise all notes", "summerize the PDF", "make sumari pdf", "Make revision notes", "Give me a summary"]) {
@@ -42,4 +42,12 @@ test("the PDF renderer produces an actual downloadable PDF blob for a multi-page
   assert.equal(blob.type, "application/pdf");
   assert.ok(blob.size > 1000);
   assert.match(await blob.slice(0,8).text(), /^%PDF-/);
+});
+
+
+test("content overview requests export as summaries, not error notices", () => {
+  assert.equal(isSummaryRequest("what topic coverd here'"), true);
+  assert.equal(canExportAnswer("I found indexed study material, but couldn't verify a complete answer from it. Try a more specific topic or attach the relevant source."), false);
+  assert.equal(canExportAnswer("A tuple is an immutable sequence."), true);
+  assert.equal(canExportAnswer("Indexed passages [1]", [{id: 1}]), true);
 });

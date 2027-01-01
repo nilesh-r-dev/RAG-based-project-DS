@@ -79,7 +79,7 @@ def create_app(settings=None, provider=None, *, cloud_transport=None):
             if client:
                 client.close()
 
-    app = FastAPI(title="Teach Buddy Chat", version="6.1.0", lifespan=lifespan)
+    app = FastAPI(title="Teach Buddy Chat", version="6.1.1", lifespan=lifespan)
     if settings.frontend_origins:
         app.add_middleware(CORSMiddleware, allow_origins=list(settings.frontend_origins),
                            allow_credentials=False, allow_methods=["GET","POST","PATCH","DELETE","OPTIONS"],
@@ -130,7 +130,7 @@ def create_app(settings=None, provider=None, *, cloud_transport=None):
 
     @app.get("/api/health")
     def health():
-        return {"status": "ok", "version": "6.1.0", "ai_ready": bool(settings.api_key), "gemini_configured": bool(settings.api_key), "model": settings.model,
+        return {"status": "ok", "version": app.version, "ai_ready": bool(settings.api_key), "gemini_configured": bool(settings.api_key), "model": settings.model,
                 "embedding_model": settings.embedding_model, "database": "Supabase PostgreSQL" if cloud else "SQLite",
                 "auth_required": cloud,
                 "rag_strategy": "agentic-hybrid" if settings.agentic_enabled and supports_agent(provider) else "hybrid",
