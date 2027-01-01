@@ -1,0 +1,339 @@
+/* The Glass theme is an original, low-light glassmorphism palette. All
+   overrides are scoped to the theme so the existing palettes remain intact. */
+:root[data-theme="glass"] {
+  color-scheme: dark;
+  --ink: #edf3ff;
+  --heading: #f4f7ff;
+  --secondary: #b0bfd8;
+  --muted: #93a5c3;
+  --line: #2a405f;
+  --page: #080d1d;
+  --surface: #111d33;
+  --surface-alt: #0b162c;
+  --forest: #0b1428;
+  --green: #81e3ff;
+  --accent-ink: #a6eaff;
+  --accent-text: #071529;
+  --hero: #172b4a;
+  --soft: #192840;
+  --wash: #172b4f;
+  --soft-line: #3b5476;
+  --bubble: #182f52;
+  --side-hover: #192d49;
+  --side-line: #2a405c;
+  --side-accent: #8de7ff;
+  --side-fg: #08172c;
+  --side-sub: #b6c8e3;
+  --hint: #223e64;
+  --error-bg: #371b35;
+  --error-ink: #ffc4db;
+  --error-border: #7e4764;
+  --glass-panel: linear-gradient(145deg, rgba(27,48,83,.68), rgba(12,21,42,.84) 75%);
+  --glass-button: linear-gradient(115deg, #8ceaff 0%, #a5d4ff 52%, #c8b4ff 100%);
+  --glass-glow: 0 0 20px rgba(68,157,255,.18), 0 0 34px rgba(126,91,255,.1);
+  --glass-space:
+    radial-gradient(ellipse at 15% 8%, rgba(48,93,198,.20), transparent 43%),
+    radial-gradient(ellipse at 87% 23%, rgba(95,49,187,.20), transparent 43%),
+    radial-gradient(ellipse at 47% 105%, rgba(0,138,203,.20), transparent 48%),
+    radial-gradient(1px 1px at 34px 67px, rgba(153,199,255,.36) 70%, transparent 100%),
+    radial-gradient(1px 1px at 91px 22px, rgba(157,141,255,.24) 70%, transparent 100%),
+    radial-gradient(1px 1px at 126px 104px, rgba(170,205,255,.20) 70%, transparent 100%),
+    linear-gradient(145deg,#080c1c 0%,#0a1022 50%,#080d1a 100%);
+  --glass-space-size: auto,auto,auto,197px 181px,257px 211px,283px 253px,auto;
+}
+:root[data-theme="glass"] body,
+:root[data-theme="glass"] .auth-screen {
+  background-image: var(--glass-space);
+  background-size: var(--glass-space-size);
+  background-color: var(--page);
+}
+:root[data-theme="glass"] * {
+  scrollbar-color: #3c577c transparent;
+  scrollbar-width: thin;
+}
+:root[data-theme="glass"] :is(button,a,textarea,input,select,[tabindex]):focus-visible {
+  outline: 2px solid #98edff;
+  outline-offset: 3px;
+}
+:root[data-theme="glass"] :is(input,textarea)::placeholder {
+  color: var(--muted);
+}
+:root[data-theme="glass"] :is(select,input) {
+  accent-color: var(--green);
+}
+:root[data-theme="glass"] select option {
+  background: #111d33;
+  color: #edf3ff;
+}
+:root[data-theme="glass"] .logo {
+  background: linear-gradient(145deg,#224a79,#24234d);
+  border: 1px solid #6bb9ea;
+  box-shadow: 0 0 17px #39baff45, inset 0 0 12px #7aaff32b;
+}
+:root[data-theme="glass"] .logo i { border-color:#bcf0ff; }
+:root[data-theme="glass"] .logo span { color:#d6beff; }
+:root[data-theme="glass"] :is(.auth-brand strong,.brand-name) { color:var(--heading); }
+:root[data-theme="glass"] :is(.auth-brand strong span,.brand-name span) {
+  color:#a7e9ff;
+  text-shadow: 0 0 14px #65caff52;
+}
+:root[data-theme="glass"] :is(.primary,.send,.new-chat) {
+  color: var(--accent-text);
+  background: var(--glass-button);
+  border: 1px solid #bbecff;
+  box-shadow: 0 0 13px #4adcff36,0 4px 21px #4f69f32b,inset 0 1px 0 #ffffff94;
+  font-weight: 750;
+  transition: filter .15s, box-shadow .15s, transform .15s;
+}
+:root[data-theme="glass"] :is(.primary,.send,.new-chat):not(:disabled):hover {
+  background: var(--glass-button);
+  filter: brightness(1.08);
+  box-shadow: 0 0 18px #69dcff66,0 0 35px #9165ff40;
+}
+:root[data-theme="glass"] :is(.primary,.send,.new-chat):not(:disabled):active {
+  transform: translateY(1px);
+}
+:root[data-theme="glass"] :is(.theme-label select,.answer-mode-wrap select,.secondary,.upload-mini,
+.google-button,.settings-dialog input,.profile-fields select,.auth-card input) {
+  background: #0b162cdf;
+  color: var(--ink);
+  border: 1px solid #395375;
+}
+:root[data-theme="glass"] :is(.secondary,.upload-mini,.google-button):hover {
+  background: #233d5c;
+  border-color: #7bb8e7;
+}
+:root[data-theme="glass"] .text-link { color:#9fe4ff; }
+:root[data-theme="glass"] .small-doc { color:#9bd9eb; }
+:root[data-theme="glass"] .hero-icon {
+  background: linear-gradient(145deg,#365e8e80,#18213bce 66%,#33214e);
+  border: 1px solid #76c8ffb3;
+  box-shadow: 0 0 28px #24b9ff42,0 0 50px #7756e02c, inset 0 0 25px #76a3ff26;
+}
+:root[data-theme="glass"] .hero-icon div {
+  background: #22426cbd;
+  border-color:#c4ebff;
+  box-shadow: 0 0 8px #79c7f8a1;
+}
+:root[data-theme="glass"] .hero-icon div:after {
+  background:#b1dfff; box-shadow:0 5px #b1dfff;
+}
+:root[data-theme="glass"] .hero-icon span {
+  color:#dabdff; text-shadow:0 0 12px #af87ff;
+}
+
+/* Login, registration, recovery and verification all use the same glass card. */
+:root[data-theme="glass"] .auth-screen {
+  background-attachment: fixed;
+}
+:root[data-theme="glass"] .auth-header {
+  max-width: 1160px;
+  border-bottom: 1px solid #9dbbfa26;
+}
+:root[data-theme="glass"] .auth-layout {
+  max-width: 1100px;
+  gap: clamp(28px,6vw,88px);
+  grid-template-columns: minmax(0,1fr) minmax(330px,440px);
+  padding-block: 52px;
+}
+:root[data-theme="glass"] .auth-intro h1 {
+  font-size: clamp(2.8rem,5vw,4.2rem);
+  line-height:1.06;
+  letter-spacing:-.057em;
+}
+:root[data-theme="glass"] .auth-intro h1 span {
+  color:#9de2ff;
+  background:linear-gradient(110deg,#8ee8ff 3%,#b4baff 70%,#d9b9ff 100%);
+  -webkit-background-clip:text;
+  background-clip:text;
+  -webkit-text-fill-color:transparent;
+  /* Drop shadow remains behind the glyphs, avoiding a blurry text stroke. */
+  filter:drop-shadow(0 0 18px #3d8fe36a);
+}
+:root[data-theme="glass"] .auth-intro .hero-icon {
+  width:76px;height:76px;border-radius:24px;margin-bottom:28px;
+}
+:root[data-theme="glass"] .auth-intro > p { max-width:476px; }
+:root[data-theme="glass"] .auth-benefits > div span {
+  border:1px solid #4e75a4; color:#b8eaff;
+  background:linear-gradient(145deg,#213d63,#1a2545);
+}
+:root[data-theme="glass"] .auth-card {
+  position:relative;
+  padding:35px;
+  border:1px solid #6388ba9e;
+  border-radius:25px;
+  background:linear-gradient(145deg,rgba(30,48,79,.85),rgba(14,22,42,.88) 65%,rgba(29,24,55,.9));
+  box-shadow: 0 24px 60px #02061199,0 0 45px #217cff24,0 0 70px #8560f51c,inset 0 1px #bcdeff43;
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+:root[data-theme="glass"] .auth-card::before {
+  content:"";
+  position:absolute;
+  top:-1px; left:9%;right:9%;height:1px;
+  background:linear-gradient(90deg,transparent,#82e9ff 24%,#a58bff 80%,transparent);
+  box-shadow:0 0 11px #88cbffb3;
+  pointer-events:none;
+}
+:root[data-theme="glass"] .auth-card input {
+  background:rgba(6,15,31,.62);
+  border-color:#416187;
+  min-height:45px;
+  box-shadow:inset 0 1px 7px #0000001f;
+}
+:root[data-theme="glass"] .auth-card input:focus {
+  border-color:#8cddff;
+  outline:2px solid #94e5ff45;
+  outline-offset:1px;
+}
+:root[data-theme="glass"] .auth-card .auth-submit {
+  min-height:46px;
+  border-radius:12px;
+}
+:root[data-theme="glass"] .auth-card .forgot-password { align-self:flex-end; }
+:root[data-theme="glass"] .auth-card .auth-switch { color:var(--secondary); }
+:root[data-theme="glass"] .auth-message { border:1px solid #426a91; }
+
+/* Workspace shell, settings and study surfaces share a common glass language. */
+:root[data-theme="glass"] .main {
+  background:linear-gradient(155deg,rgba(9,18,36,.43),rgba(11,15,32,.58));
+  min-width:0;
+  min-height:0;
+}
+:root[data-theme="glass"] .sidebar {
+  background:linear-gradient(165deg,rgba(15,28,50,.92),rgba(10,18,35,.95));
+  border:1px solid #41618b80;
+  box-shadow:inset 0 1px #a9d5ff26,0 12px 36px #0206126b;
+  backdrop-filter:blur(12px);
+  -webkit-backdrop-filter:blur(12px);
+}
+:root[data-theme="glass"] .topbar {
+  background:linear-gradient(105deg,rgba(21,36,63,.80),rgba(15,25,48,.68));
+  border-bottom:1px solid #739bdf33;
+  backdrop-filter:blur(14px);
+  -webkit-backdrop-filter:blur(14px);
+}
+:root[data-theme="glass"] :is(.chat-item,.side-action) { color:var(--side-sub); }
+:root[data-theme="glass"] :is(.chat-row.active,.workspace-nav .nav-active) {
+  background:linear-gradient(100deg,#23456b9e,#2634577a);
+  box-shadow:inset 2px 0 #94deff,inset 0 0 0 1px #7bbaf02e;
+  color:#eff7ff;
+}
+:root[data-theme="glass"] .chat-row.active .chat-item { color:#f1f9ff; }
+:root[data-theme="glass"] .profile-mark,
+:root[data-theme="glass"] .assistant-mark {
+  color:#e8f8ff;
+  border:1px solid #78caff9c;
+  background:linear-gradient(145deg,#294d72,#2d2550);
+  box-shadow:0 0 16px #5bbcff36;
+}
+:root[data-theme="glass"] .welcome { max-width:720px; }
+:root[data-theme="glass"] .welcome h2 {
+  text-shadow:0 0 27px #6abaff2e;
+}
+:root[data-theme="glass"] :is(.prompt-card,.metric,.activity-card,.stored-row,.page-empty,
+.chat-upload,.source-item,.attachment-chip,.theme-grid button) {
+  background:var(--glass-panel);
+  border:1px solid #5b82b64f;
+  box-shadow:inset 0 1px #94caff16,0 6px 18px #00000018;
+}
+:root[data-theme="glass"] :is(.prompt-card,.chat-upload):not(:disabled):hover {
+  background:linear-gradient(135deg,#1e4166bb,#262c53b5);
+  border-color:#9ce7ffc9;
+  box-shadow:var(--glass-glow),inset 0 1px #9fdcff5e;
+}
+:root[data-theme="glass"] .chat-upload {
+  border-color:#639bdc88;
+  border-style:dashed;
+  margin-top:10px;
+}
+:root[data-theme="glass"] .prompt-icon.green {color:#9de9ff;background:#2852797a;}
+:root[data-theme="glass"] .prompt-icon.blue {color:#b6d9ff;background:#304b7ca1;}
+:root[data-theme="glass"] .prompt-icon.amber {color:#ffdea4;background:#51466b99;}
+:root[data-theme="glass"] .prompt-icon.violet {color:#dac8ff;background:#4f3a7c85;}
+:root[data-theme="glass"] :is(.metric-value,.upload-glyph) { color:#b3eeff; }
+:root[data-theme="glass"] .activity-fill { background:var(--glass-button); }
+:root[data-theme="glass"] .user .bubble {
+  background:linear-gradient(135deg,rgba(41,73,112,.9),rgba(39,44,78,.9));
+  border:1px solid #6996c56b;box-shadow:inset 0 1px #c0e3ff12;
+}
+:root[data-theme="glass"] .source-item {
+  border-left:2px solid #85d8ff;
+  background:rgba(21,36,63,.78);
+}
+:root[data-theme="glass"] .formatted-answer .answer-code {
+  background:rgba(5,13,29,.78);
+  border-color:#45668f7f;
+}
+:root[data-theme="glass"] .composer {
+  background:linear-gradient(145deg,rgba(25,43,73,.88),rgba(17,27,51,.94));
+  border:1px solid #679bd0a6;
+  box-shadow:0 0 26px #2188ef1f,0 10px 35px #02061468,inset 0 1px #b4dcff30;
+  backdrop-filter:blur(12px);
+  -webkit-backdrop-filter:blur(12px);
+}
+:root[data-theme="glass"] .composer:focus-within {
+  border-color:#a4e9ff;
+  box-shadow:0 0 23px #51bcff40,0 10px 35px #02061468;
+}
+:root[data-theme="glass"] .composer-top textarea:focus-visible {
+  outline:none; /* the enclosing composer supplies its visible focus ring */
+}
+:root[data-theme="glass"] .settings-dialog {
+  background:linear-gradient(145deg,#182b48f5,#111a31f7 65%,#241c3df9);
+  border:1px solid #6d96cba6;
+  box-shadow:0 22px 70px #02031094,0 0 42px #3777da30;
+  backdrop-filter:blur(18px);
+  -webkit-backdrop-filter:blur(18px);
+}
+:root[data-theme="glass"] .settings-dialog::backdrop {
+  background:#040816b3;
+  backdrop-filter:blur(5px);
+}
+:root[data-theme="glass"] .theme-grid button.selected {
+  border:2px solid #a1eaff;
+  box-shadow:0 0 13px #68ccff35;
+}
+:root[data-theme="glass"] .overlay { background:#050a19ba; }
+
+/* Show the new option in every theme, not just when it is active. */
+.swatch.glass {
+  background:linear-gradient(135deg,#161831 10%,#213d75 40%,#63c6f4 48%,#343782 55%,#20142f 95%);
+  border-color:#75b8eb;
+  box-shadow:inset 0 1px #c0ecff85;
+}
+.theme-grid button[data-theme-choice="glass"] {
+  grid-column:1/-1;flex-direction:row;justify-content:flex-start;gap:12px;
+}
+.theme-grid button[data-theme-choice="glass"] .swatch { width:44%;max-width:150px;height:32px; }
+
+@media(min-width:671px) {
+  :root[data-theme="glass"] body:not(.auth-gated) { padding:10px;gap:10px; }
+  :root[data-theme="glass"] .sidebar { border-radius:17px; }
+  :root[data-theme="glass"] .main {
+    overflow:hidden;
+    border:1px solid #5c81b53d;
+    border-radius:17px;
+  }
+}
+@media(max-width:900px) {
+  :root[data-theme="glass"] .auth-layout {gap:28px;padding-block:36px;}
+  :root[data-theme="glass"] .auth-card {padding:27px;}
+  :root[data-theme="glass"] .auth-intro h1 {font-size:clamp(2.2rem,5vw,3.5rem);}
+}
+@media(max-width:700px) {
+  :root[data-theme="glass"] .auth-layout {grid-template-columns:1fr;gap:22px;padding:20px 0 8px;max-width:470px;}
+  :root[data-theme="glass"] .auth-intro h1 {font-size:clamp(2rem,9vw,2.6rem);}
+  :root[data-theme="glass"] .auth-card {padding:23px;border-radius:20px;}
+  :root[data-theme="glass"] .auth-intro > p {margin:12px 0 0;}
+  :root[data-theme="glass"] .auth-header {border-bottom:0;}
+}
+@media(max-width:670px) {
+  :root[data-theme="glass"] .sidebar {border-radius:0 17px 17px 0;}
+  :root[data-theme="glass"] .topbar {border-radius:0;}
+  :root[data-theme="glass"] .chat-upload {margin:12px 0 16px;}
+}
+@media(prefers-reduced-motion:reduce) {
+  :root[data-theme="glass"] * {transition:none!important;}
+}

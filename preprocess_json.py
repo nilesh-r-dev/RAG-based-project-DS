@@ -1,61 +1,41 @@
-import requests
-import os
-import json
-import numpy as np
-import pandas as pd
-from sklearn.metrics.pairwise import cosine_similarity
-import joblib
+"""Index existing Whisper JSON transcripts (or PDFs) in the Gemini/SQLite store."""
+import argparse
+from pathlib import Path
+
+from teach_buddy.config import Settings
+from teach_buddy.database import Database
+from teach_buddy.gemini import Gemini, ProviderError
+from teach_buddy.ingest import InputError
+from teach_buddy.rag import RAG
 
 
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("paths", nargs="*", type=Path, help="PDFs, transcript JSON files or directories (default: jsons/)")
+    args = parser.parse_args()
+    settings = Settings.from_env()
+    if settings.mode != "local":
+        raise SystemExit("This CLI is for local SQLite mode only. Use the authenticated web app for cloud documents.")
+    db = Database(settings)
+    db.initialize()
+    rag = RAG(settings, db, Gemini(settings))
+    failed = False
+    for path in args.paths or [Path("jsons")]:
+        candidates = sorted(p for p in path.iterdir() if p.is_file() and p.suffix.lower() in (".pdf", ".json")) if path.is_dir() else [path]
+        if not candidates:
+            print(f"{path}: no PDF or JSON files found")
+            failed = True
+        for file in candidates:
+            try:
+                if file.stat().st_size > settings.max_file_bytes:
+                    raise InputError("File exceeds upload limit.")
+                result = rag.ingest(file.name, file.read_bytes())
+                print(f"{file}: {'already indexed' if result['duplicate'] else 'indexed'} ({result['document']['chunk_count']} chunks)")
+            except (OSError, InputError, ProviderError) as exc:
+                print(f"{file}: {exc}")
+                failed = True
+    return int(failed)
 
-def create_embedding(text):
-    r = requests.post("http://localhost:11434/api/embeddings", json={
-        "model": "bge-m3",
-        "prompt": text   # ✅ correct key
-    })
 
-    res = r.json()
-    return res.get("embedding", [])
-
-# def create_embedding(text_list):
-#     # https://github.com/ollama/ollama/blob/main/docs/api.md#generate-embeddings
-#     r = requests.post("http://localhost:11434/api/embed", json={
-#         "model": "bge-m3",
-#         "input": text_list
-#     })
-
-#     #embedding = r.json()["embeddings"] 
-#     res = r.json() 
-#     #embedding = res["embeddings"] if "embeddings" in res else res["embedding"]
-#     embedding = res.get("embeddings") or res.get("embedding") or []
-#     return embedding
-
-
-jsons = os.listdir("jsons")  # List all the jsons 
-my_dicts = []
-chunk_id = 0
-
-for json_file in jsons:
-    with open(f"jsons/{json_file}") as f:
-        content = json.load(f)
-    print(f"Creating Embeddings for {json_file}")
-    #embeddings = create_embedding([c['text'] for c in content['chunks']])
-    #embeddings = create_embedding([c['text'] for c in content['chunks']])
-    texts = [c['text'] for c in content['chunks']]
-    #embeddings = [create_embedding(t)[0] for t in texts]
-    embeddings = [create_embedding(t) for t in texts]
-
-    if not embeddings:
-      print(f"Skipping {json_file} due to embedding error")
-      continue
-       
-    for i, chunk in enumerate(content['chunks']):
-        chunk['chunk_id'] = chunk_id
-        chunk['embedding'] = embeddings[i]
-        chunk_id += 1
-        my_dicts.append(chunk) 
-
-df = pd.DataFrame.from_records(my_dicts)
-# Save this dataframe
-joblib.dump(df, 'embeddings.joblib')
-
+if __name__ == "__main__":
+    raise SystemExit(main())
