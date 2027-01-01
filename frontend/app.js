@@ -3,6 +3,7 @@ const $ = id => document.getElementById(id);
 import { readConfig, makeAuth, authErrorMessage, readAuthLink, emailVerification } from "./auth.js";
 import { resolveTheme, themeChoice, defaultTheme, readThemePreference, saveThemePreference } from "./theme.js";
 import { profileIdentity, preferredChat, sidebarWidth, profileDetails, profileUpdate, cleanAnswer, studyActions, studyPrompt } from "./workspace.js";
+import { createAnswerPdf, pdfFilename, savePdf } from "./pdf-export.js";
 const config = readConfig(import.meta.env);
 let incomingLink = readAuthLink(location.href);
 if (incomingLink) {
@@ -246,7 +247,38 @@ function appendAnswer(body,text) {
   if(code)answer.append(code);
   body.append(answer);
 }
-function message(role, content, sources = [], pending = false) {
+function appendPdfDownload(body, content, sources, question) {
+  if (!cleanAnswer(content)) return;
+  const actions = el("div", "answer-actions");
+  const button = el("button", "answer-pdf", "↓ Download PDF");
+  button.type = "button";
+  const status = el("span", "answer-pdf-status");
+  status.setAttribute("role", "status");
+  actions.append(button, status);
+  body.append(actions);
+  button.onclick = async () => {
+    if (!state.session || button.disabled) return;
+    const epoch = state.epoch;
+    const data = {answer: content, sources, question};
+    button.disabled = true;
+    button.textContent = "Preparing PDF…";
+    status.textContent = "";
+    try {
+      const blob = await createAnswerPdf(data);
+      // A logout, account switch or chat switch must not download stale content.
+      if (epoch !== state.epoch || !state.session || !button.isConnected) return;
+      savePdf(blob, pdfFilename(question, sources));
+    } catch (_) {
+      if (epoch === state.epoch && button.isConnected) status.textContent = "Could not create your PDF. Please try again.";
+    } finally {
+      if (epoch === state.epoch && button.isConnected) {
+        button.disabled = false;
+        button.textContent = "↓ Download PDF";
+      }
+    }
+  };
+}
+function message(role, content, sources = [], pending = false, question = "") {
   $("welcome").hidden = true;
   const row = el("article","message " + (role==="user"?"user":"assistant") + (pending?" pending":""));
   if (role === "user") row.append(el("div","bubble",content));
@@ -268,6 +300,7 @@ function message(role, content, sources = [], pending = false) {
       }
       body.append(sourceList);
     }
+    if (!pending) appendPdfDownload(body, content, sources, question);
     row.append(mark,body);
   }
   $("messages").append(row);
@@ -284,7 +317,11 @@ async function loadChat(id) {
   if (!Array.isArray(messages) || !Array.isArray(attachments)) throw new Error("Could not load the conversation.");
   state.active = id; rememberChat(); state.attached=attachments; state.selected=new Set(attachments.map(d=>d.id));
   $("upload-status").hidden=true; showView("chat"); renderDocuments(); clearChat();
-  for (const m of messages) message(m.role, m.content, m.sources);
+  let previousQuestion = "";
+  for (const m of messages) {
+    if (m.role === "user") previousQuestion = m.content;
+    message(m.role, m.content, m.sources, false, previousQuestion);
+  }
 }
 async function switchChat(id) {
   if (state.busy) return;
@@ -630,7 +667,7 @@ async function ask(event) {
     const result = await api("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({chat_id:state.active,question,mode})});
     if (typeof result.answer !== "string" || !Array.isArray(result.sources)) throw new Error("Teach Buddy returned an invalid answer. Please retry.");
-    saved = true; pending.remove(); message("assistant",result.answer,result.sources); await refreshChats();
+    saved = true; pending.remove(); message("assistant",result.answer,result.sources,false,question); await refreshChats();
   } catch(e) {
     if (epoch !== state.epoch) return;
     if (!saved) { userRow?.remove(); pending?.remove(); $("question").value = question; restoreWelcome(); }

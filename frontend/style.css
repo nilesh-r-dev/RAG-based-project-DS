@@ -157,3 +157,11 @@ body{grid-template-columns:248px minmax(0,1fr)}
 .shortcut-dialog label{font-weight:600;color:var(--ink)}
 .shortcut-dialog #study-shortcut-hint{font-size:13px;line-height:1.5;color:var(--muted);margin:0}
 .shortcut-dialog .dialog-actions{margin-top:12px}
+
+/* Export the answer or summary without leaving the conversation. */
+.answer-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:13px}
+.answer-pdf{display:inline-flex;align-items:center;gap:6px;padding:8px 12px;border-radius:9px;border:1px solid var(--line);background:var(--surface-alt);color:var(--accent-ink);font:inherit;font-size:13px;font-weight:650;cursor:pointer}
+.answer-pdf:hover:not(:disabled){background:var(--soft);border-color:var(--accent-ink)}
+.answer-pdf:focus-visible{outline:2px solid var(--accent-ink);outline-offset:2px}
+.answer-pdf:disabled{cursor:wait;opacity:.65}
+.answer-pdf-status{font-size:12px;color:var(--muted)}
